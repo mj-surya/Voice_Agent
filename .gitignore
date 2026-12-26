@@ -1,0 +1,13 @@
+**/node_modules/
+**/__pycache__/
+*.pyc
+**/.env
+**/.env.production
+deploy/postgres.env
+deploy/certs/*.pem
+deploy/backups/*.dump
+backend/*.db
+frontend/dist/
+.pytest_cache/
+
+backend/storage/

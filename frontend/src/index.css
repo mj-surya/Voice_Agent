@@ -1,0 +1,36 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", "Inter var", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --color-brand-50: #eef2ff;
+  --color-brand-100: #e0e7ff;
+  --color-brand-200: #c7d2fe;
+  --color-brand-300: #a5b4fc;
+  --color-brand-400: #818cf8;
+  --color-brand-500: #6366f1;
+  --color-brand-600: #4f46e5;
+  --color-brand-700: #4338ca;
+  --color-brand-800: #3730a3;
+  --color-brand-900: #312e81;
+  --color-brand-950: #1e1b4b;
+  --color-ink-950: #0b0b1f;
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.04), 0 1px 3px rgb(15 23 42 / 0.06);
+  --shadow-pop: 0 10px 30px -10px rgb(30 27 75 / 0.25);
+}
+
+@layer base {
+  html { -webkit-font-smoothing: antialiased; }
+  body { @apply bg-slate-50 text-slate-900; font-feature-settings: "cv11", "ss01"; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-brand-500; }
+}
+
+.brand-gradient { background-image: linear-gradient(135deg, #6366f1 0%, #8b5cf6 55%, #a855f7 100%); }
+.brand-mesh {
+  background:
+    radial-gradient(60% 50% at 20% 10%, rgb(99 102 241 / 0.35), transparent 60%),
+    radial-gradient(50% 50% at 90% 30%, rgb(168 85 247 / 0.30), transparent 60%),
+    radial-gradient(60% 60% at 50% 100%, rgb(59 130 246 / 0.20), transparent 60%),
+    #0b0b1f;
+}
+.fade-in { animation: fade-in .25s ease-out; }
+@keyframes fade-in { from { opacity: 0; transform: translateY(4px) } to { opacity: 1; transform: none } }
