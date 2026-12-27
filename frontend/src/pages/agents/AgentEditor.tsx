@@ -94,7 +94,7 @@ export default function AgentEditor() {
         badge={<span className="flex gap-1.5"><Badge tone={statusTone(agent.status)}>{agent.status}</Badge><Badge>v{agent.current_version}</Badge>
           <Badge tone={agent.sync_status === "synced" ? "green" : agent.sync_status === "failed" ? "red" : "amber"}>{syncLabel(agent.sync_status)}</Badge></span>}
         actions={(manage || can("calls.place")) && <div className="flex flex-wrap gap-2">
-          {can("calls.place") && <Button variant="secondary" onClick={() => setPhoneTestOpen(true)}><PhoneOutgoing />Phone test call</Button>}
+          {can("calls.place") && <Button variant="secondary" disabled={dirty} title={dirty ? "Save changes before testing this agent" : undefined} onClick={() => setPhoneTestOpen(true)}><PhoneOutgoing />Phone test call</Button>}
           {manage && <>
             {agent.sync_status !== "synced" && opts?.engine_ready && <Button variant="secondary" onClick={() => action("sync", "Published.")}><RefreshCw />Publish</Button>}
             {agent.status === "active"
@@ -212,16 +212,17 @@ export default function AgentEditor() {
             onConfirm={async () => { try { await del(`/agents/${agent.id}`); qc.invalidateQueries({ queryKey: ["agents"] }); toast.success("Agent deleted."); nav("/app/agents"); } catch (e) { toast.error(e instanceof ApiError ? e.message : "Couldn't delete."); } }} />} />
         </Card>
       )}
-      {phoneTestOpen && <TestCallDialog agentId={agent.status === "active" ? agent.id : undefined} onClose={() => setPhoneTestOpen(false)} />}
+      {phoneTestOpen && <TestCallDialog agentId={agent.id} onClose={() => setPhoneTestOpen(false)} />}
     </div>
   );
 }
 
 function VoiceTab({ draft, set, setS, engineReady }: { draft: Draft; set: <K extends keyof Draft>(k: K, v: Draft[K]) => void; setS: <K extends keyof AgentSettings>(k: K, v: AgentSettings[K]) => void; engineReady: boolean }) {
   const { data: opts } = useAgentOptions();
+  const [voiceSearch, setVoiceSearch] = useState("");
   const queries = useQueries({ queries: draft.supported_languages.map((language) => ({
-    queryKey: ["voices", "agent-language", language],
-    queryFn: () => get<{ items: VoiceItem[] }>(`/voices?page_size=100&language=${encodeURIComponent(language)}`),
+    queryKey: ["voices", "agent-language", language, voiceSearch],
+    queryFn: () => get<{ items: VoiceItem[] }>(`/voices?page_size=100&language=${encodeURIComponent(language)}${voiceSearch.trim() ? `&q=${encodeURIComponent(voiceSearch.trim())}` : ""}`),
   })) });
   const loading = queries.some((query) => query.isLoading);
   const voicesByLanguage = Object.fromEntries(draft.supported_languages.map((language, index) => [language, queries[index]?.data?.items ?? []]));
@@ -230,6 +231,9 @@ function VoiceTab({ draft, set, setS, engineReady }: { draft: Draft; set: <K ext
       <Card className="lg:col-span-2"><CardHeader title="Choose a voice for each language" action={<Link to="/app/voices" className="text-sm font-medium text-brand-600 hover:underline">Voice library</Link>} />
         <CardBody className="space-y-4">
           {!engineReady && <p className="text-sm text-slate-500">The voice library will appear once the voice engine is enabled.</p>}
+          <Field label="Search the voice library" htmlFor="agent-voice-search" hint="Search by voice name, accent or style to find more of the library.">
+            <Input id="agent-voice-search" value={voiceSearch} maxLength={60} onChange={(event) => setVoiceSearch(event.target.value)} placeholder="e.g. Tamil, Indian, warm" />
+          </Field>
           {loading ? <Skeleton className="h-40" /> : draft.supported_languages.map((language) => {
             const options = voicesByLanguage[language] ?? [];
             const selectedId = language === draft.language ? draft.voice_id ?? "" : draft.language_voices[language] ?? "";
@@ -242,18 +246,21 @@ function VoiceTab({ draft, set, setS, engineReady }: { draft: Draft; set: <K ext
               set("language_voices", mapped);
               if (language === draft.language) set("voice_id", voiceId || null);
             };
-            return <Field key={language} label={`${label}${language === draft.language ? " (default)" : ""}`} htmlFor={`voice-${language}`}>
+            const isDefault = language === draft.language;
+            return <Field key={language} label={`${label}${isDefault ? " (default)" : ""}`} htmlFor={`voice-${language}`}
+              hint={isDefault ? "Choose the agent’s required default voice." : "Optional override. Leave empty to use the default voice."}>
               <div className="flex gap-2">
                 <Select id={`voice-${language}`} value={selectedId} onChange={(e) => update(e.target.value)}>
-                  <option value="">Choose a voice</option>
-                  {options.map((voice) => <option key={voice.id} value={voice.id}>{voice.name}{voice.gender ? ` — ${voice.gender}` : ""}{voice.accent ? `, ${voice.accent}` : ""}</option>)}
+                  <option value="">{isDefault ? "Choose a default voice" : "Use default voice"}</option>
+                  {selectedId && !options.some((voice) => voice.id === selectedId) && <option value={selectedId}>Current selection</option>}
+                  {options.map((voice) => <option key={voice.id} value={voice.id}>{voice.name}{voice.gender ? ` — ${voice.gender}` : ""}{voice.accent ? `, ${voice.accent}` : ""}{voice.languages && voice.languages.length > 1 ? ` · ${voice.languages.map((code) => opts?.languages.find((item) => item.code === code)?.name ?? code).join("/")}` : ""}</option>)}
                 </Select>
                 {selectedId && <PlayButton path={`/voices/${selectedId}/preview`} size="icon" label={`Preview ${selected?.name ?? "selected voice"}`} />}
               </div>
-              {!options.length && <p className="mt-1 text-xs text-slate-500">No voices are currently listed for this language.</p>}
+              {!options.length && <p className="mt-1 text-xs text-slate-500">No voices found. Try a different search.</p>}
             </Field>;
           })}
-          <p className="text-xs text-slate-500">Each language uses its selected voice. The default voice is used until the caller switches languages.</p>
+          <p className="text-xs text-slate-500">The agent always starts with the default voice. Language overrides are optional; when one is blank, the default voice is used.</p>
         </CardBody></Card>
       <Card><CardHeader title="Voice tuning" /><CardBody className="space-y-4">
         <Slider id="stability" label="Stability" hint="Higher sounds steadier; lower is more expressive." value={draft.settings.stability} min={0} max={1} step={0.05} onChange={(v) => setS("stability", v)} />

@@ -107,7 +107,7 @@ You are continuing development of **Auralink**: a multi-tenant, white-label AI v
   - Sync to the voice engine with a status (pending, published or failed). Drafts work without a key.
   - Greeting preview, played through the backend.
   - Browser voice and text tests: a signed URL plus the SDK. Text mode uses `textOnly`, because the server-side simulate endpoint is deprecated.
-- **Voice library:** catalogue sync with normalized provider language metadata; choosing a language loads public shared voices, which are added to the platform provider account when an agent first uses them. Search and filters, previews and custom-text playback run through the backend, with cloning consent audited.
+- **Voice library:** full public shared catalogue served by provider pagination and search; verified multilingual metadata is saved for each browsed voice. The agent requires one default voice, with optional per-language overrides. Chosen shared voices are added to the platform provider account before agent sync. Search, previews and custom-text playback run through the backend, with cloning consent audited.
 - **Knowledge base:**
   - CRUD; multi-file upload (PDF, DOCX, TXT, CSV; contents checked; 20 MB per file, 50 MB per request); web page, text and FAQ sources.
   - Background processing with retry; agents re-sync when their sources change.
@@ -120,7 +120,7 @@ You are continuing development of **Auralink**: a multi-tenant, white-label AI v
   - The platform-owned flow is assigned automatically, then the number is registered with the voice engine.
   - Assign an active agent; routing health and re-check; release the rented provider number in-app.
 - **Inbound calls:** answered by the number's assigned agent. Call records are created from post-call `metadata.phone_call`.
-- **Outbound test calls:** validation, rate limit, plan concurrency limit, failures recorded. Agent Studio provides a phone test form with agent, caller number and destination selection.
+- **Outbound test calls:** validation, rate limit, plan concurrency limit, failures recorded. Agent Studio provides a phone test form with any saved/synced agent, ready outbound number and destination; draft agents and unassigned outbound numbers can be tested before inbound activation.
 - **Ingest:** shared by the webhook and the 10-minute backfill `sync_recent`, which also closes stale calls.
 - **Conversations:** list with filters, search, paging and CSV export; detail with transcript, summary, captured data and call details; recording proxy (audited); manual sync.
 - **Onboarding:** step 8 (go live), a checklist driven by real state.
@@ -128,7 +128,7 @@ You are continuing development of **Auralink**: a multi-tenant, white-label AI v
 ### Current automated checks
 - Backend: run the full pytest suite from `backend`.
 - Frontend: run Vitest, strict TypeScript check and production Vite build from `frontend`.
-- Latest checks: 76 backend tests passed; 31 frontend tests passed and one billing checkout test failed; TypeScript and production build pass.
+- Latest checks: 78 backend tests passed; 34 frontend tests passed; TypeScript and production build pass.
 - npm and Python dependency audits report no known vulnerabilities.
 - Provider paths are covered with HTTP mocks; no live account acceptance has been run.
 

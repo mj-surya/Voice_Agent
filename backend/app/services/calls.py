@@ -118,12 +118,12 @@ def place_test_call(db: Session, ws: Workspace, *, number: PhoneNumber, agent: A
     if not to:
         raise AppError("Enter a valid phone number with country code, e.g. +91 98765 43210.", "validation_error", 422,
                        {"fields": {"to_number": "Enter a valid phone number."}})
-    if number.status != "active" or number.routing_status != "ready" or not number.voice_link_ref:
-        raise AppError("This number isn't connected to your AI agents yet.", "number_not_ready", 409)
+    if number.routing_status != "ready" or not number.voice_link_ref:
+        raise AppError("This number isn't ready for outbound calls yet.", "number_not_ready", 409)
     if not number.can_outbound:
         raise AppError("This number can't place outgoing calls.", "number_not_ready", 409)
-    if agent.status != "active" or not agent.external_ref:
-        raise AppError("Activate the agent before placing calls.", "agent_not_active", 409)
+    if not agent.external_ref or agent.sync_status != "synced":
+        raise AppError("Save and sync the agent before placing a test call.", "agent_sync_failed", 409)
     if to == number.e164:
         raise AppError("Choose a different number to call.", "validation_error", 422)
     if db.scalar(select(SuppressionEntry.id).where(SuppressionEntry.phone_e164 == to)):

@@ -42,9 +42,11 @@ def merged_settings(agent: Agent) -> dict:
 
 def language_options(db: Session, workspace_id: str) -> list[dict[str, str]]:
     codes = set(LANGUAGES)
-    codes.update(code for code in db.scalars(select(Voice.language).where(
-        Voice.is_available.is_(True), Voice.language.is_not(None),
-        (Voice.workspace_id.is_(None) | (Voice.workspace_id == workspace_id)))) if code)
+    for voice in db.scalars(select(Voice).where(
+            Voice.is_available.is_(True), (Voice.workspace_id.is_(None) | (Voice.workspace_id == workspace_id)))):
+        if voice.language:
+            codes.add(voice.language)
+        codes.update(code for code in (voice.labels or {}).get("supported_languages", []) if code)
     return [{"code": code, "name": LANGUAGES.get(code, code.upper())}
             for code in sorted(codes, key=lambda item: (LANGUAGES.get(item, item.upper()), item))]
 
@@ -150,11 +152,6 @@ def activation_problems(db: Session, agent: Agent) -> list[str]:
         problems.append("Write instructions for the agent (at least a sentence or two).")
     if not agent.voice_id:
         problems.append("Choose a voice.")
-    settings = merged_settings(agent)
-    missing_language_voices = [code for code in (settings.get("supported_languages") or [agent.language])
-                               if code != agent.language and not (settings.get("language_voices") or {}).get(code)]
-    if missing_language_voices:
-        problems.append("Choose a voice for every supported language.")
     if not voice_ai.configured():
         problems.append("The voice engine isn't enabled on this platform yet. Please contact support.")
     return problems
@@ -194,7 +191,9 @@ def set_knowledge_bases(db: Session, agent: Agent, ids: list[str]) -> None:
 def voice_out(v: Voice | None) -> dict | None:
     if not v:
         return None
-    return {"id": v.id, "name": v.name, "language": v.language, "gender": v.gender, "accent": v.accent,
+    languages = list(dict.fromkeys((v.labels or {}).get("supported_languages", []) or ([v.language] if v.language else [])))
+    return {"id": v.id, "name": v.name, "language": v.language, "languages": languages,
+            "gender": v.gender, "accent": v.accent,
             "description": v.description, "category": "cloned" if v.is_cloned else (v.category or "library"),
             "is_cloned": v.is_cloned, "has_preview": bool(v.preview_url), "is_available": v.is_available}
 

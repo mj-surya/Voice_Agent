@@ -6,11 +6,13 @@ def _norm(v: dict) -> dict:
     labels = v.get("labels") or {}
     verification = v.get("voice_verification") or {}
     verified_languages = v.get("verified_languages") or []
-    verified_language = next((item.get("language") for item in verified_languages
-                              if isinstance(item, dict) and item.get("language")), None)
+    languages = list(dict.fromkeys(item.get("language") for item in verified_languages
+                                   if isinstance(item, dict) and item.get("language")))
+    verified_language = languages[0] if languages else None
     return {"ref": v.get("voice_id"), "name": v.get("name"), "category": v.get("category"),
             "language": (labels.get("language") or verified_language or verification.get("language")
                          or v.get("language")),
+            "languages": languages,
             "gender": labels.get("gender"), "accent": labels.get("accent"),
             "description": v.get("description") or labels.get("description"), "labels": labels,
             "preview_url": v.get("preview_url")}
@@ -31,11 +33,17 @@ def search(query: str | None = None, page_size: int = 50, next_page_token: str |
     return [_norm(v) for v in data.get("voices", [])], (data.get("next_page_token") if data.get("has_more") else None)
 
 
-def search_shared(language: str, page: int = 0, page_size: int = 100) -> tuple[list[dict], bool]:
-    """Search public Voice Library voices by language."""
-    data = client().json("GET", "/v1/shared-voices", params={
-        "page": max(page, 0), "page_size": min(max(page_size, 1), 100), "language": language,
-    })
+def search_shared(language: str | None = None, page: int = 0, page_size: int = 100,
+                  query: str | None = None, gender: str | None = None) -> tuple[list[dict], bool, int]:
+    """Search a page of the public Voice Library, optionally filtered by language."""
+    params: dict = {"page": max(page, 0), "page_size": min(max(page_size, 1), 100)}
+    if language:
+        params["language"] = language
+    if query:
+        params["search"] = query
+    if gender:
+        params["gender"] = gender
+    data = client().json("GET", "/v1/shared-voices", params=params)
     items = []
     for voice in data.get("voices", []):
         item = _norm(voice)
@@ -45,7 +53,11 @@ def search_shared(language: str, page: int = 0, page_size: int = 100) -> tuple[l
                     description=voice.get("description") or item["description"],
                     public_owner_id=voice.get("public_owner_id"))
         items.append(item)
-    return items, bool(data.get("has_more"))
+    total = int(data.get("total_count") or 0)
+    if not total:
+        size = min(max(page_size, 1), 100)
+        total = (page + 1) * size + 1 if data.get("has_more") else page * size + len(items)
+    return items, bool(data.get("has_more")), total
 
 
 def add_shared(public_owner_id: str, voice_ref: str, voice_name: str) -> str:

@@ -230,9 +230,9 @@ def test_limits_and_validation(client, fake):
     assert a.post("/api/v1/numbers/purchase", json={**body, "number": "+918047112244"}).status_code == 402  # starter: 1
     draft = a.post("/api/v1/agents", json={"name": "Draft"}).json()
     assert a.put(f"/api/v1/numbers/{num['id']}/agent", json={"agent_id": draft["id"]}).status_code == 409
-    # number not routed yet -> no test call
+    # A ready number can place a test call before inbound activation.
     r = a.post("/api/v1/calls/test", json={"number_id": num["id"], "agent_id": draft["id"], "to_number": "+919876543210"})
-    assert r.status_code == 409
+    assert r.status_code == 201, r.text
 
 
 def test_concurrency_limit_and_failed_outbound(client, fake):

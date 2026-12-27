@@ -40,8 +40,16 @@ class FakeEngine:
                 return httpx.Response(200, json={"has_more": False, "voices": [
                     {"public_owner_id": "owner_fr", "voice_id": "v_fr", "name": "Claire", "category": "professional",
                      "language": "fr", "gender": "Female", "accent": "French", "preview_url": "https://cdn.invalid/claire.mp3"},
-                ]})
-            return httpx.Response(200, json={"has_more": False, "voices": []})
+                ], "total_count": 1})
+            if language in ("hi", "ta") or req.url.params.get("search") == "Mira":
+                return httpx.Response(200, json={"has_more": False, "voices": [
+                    {"public_owner_id": "owner_multi", "voice_id": "v_multi", "name": "Mira", "category": "professional",
+                     "language": "en", "gender": "Female", "accent": "Indian", "preview_url": "https://cdn.invalid/mira.mp3",
+                     "verified_languages": [{"language": "en", "model_id": "eleven_multilingual_v2"},
+                                             {"language": "hi", "model_id": "eleven_multilingual_v2"},
+                                             {"language": "ta", "model_id": "eleven_multilingual_v2"}]},
+                ], "total_count": 1})
+            return httpx.Response(200, json={"has_more": False, "voices": [], "total_count": 0})
         if req.url.host == "cdn.invalid":
             return httpx.Response(200, content=b"ID3preview")
         if p.startswith("/v1/text-to-speech/"):
@@ -151,6 +159,34 @@ def test_multilingual_agent_requires_default_in_supported_languages(client, engi
     r = a.put(f"/api/v1/agents/{ag['id']}", json={"name": "Multilingual desk", "language": "en",
                "supported_languages": ["hi"], "voice_id": ag["voice"]["id"], "settings": ag["settings"]})
     assert r.status_code == 422
+
+
+def test_multilingual_agent_only_requires_a_default_voice(client, engine):
+    a = register(client)
+    ag = a.post("/api/v1/agents", json={"name": "Multilingual desk"}).json()
+    voice = ag["voice"]
+    payload = {"name": "Multilingual desk", "language": "en", "supported_languages": ["en", "hi"],
+               "language_voices": {"en": voice["id"]}, "voice_id": voice["id"],
+               "first_message": "Hello!", "system_prompt": "Help callers in English and Hindi.",
+               "settings": ag["settings"], "knowledge_base_ids": []}
+    r = a.put(f"/api/v1/agents/{ag['id']}", json=payload)
+    assert r.status_code == 200, r.text
+    assert r.json()["language_voices"] == {"en": voice["id"]}
+    assert "Choose a voice for every supported language." not in r.json()["activation_problems"]
+    presets = engine.bodies("PATCH", "/v1/convai/agents/")[-1]["conversation_config"]["language_presets"]
+    assert presets["hi"] == {}
+
+
+def test_voice_library_lists_multilingual_shared_voices_by_each_verified_language(client, engine):
+    a = register(client)
+    response = a.get("/api/v1/voices?language=ta")
+    assert response.status_code == 200, response.text
+    voice = response.json()["items"][0]
+    assert voice["name"] == "Mira"
+    assert voice["languages"] == ["en", "hi", "ta"]
+    assert response.json()["total"] == 1
+    searched = a.get("/api/v1/voices?language=hi&q=Mira")
+    assert searched.status_code == 200 and searched.json()["items"][0]["id"] == voice["id"]
 
 
 def test_validation_errors(client, engine):

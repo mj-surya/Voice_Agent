@@ -79,7 +79,7 @@ HTTP layer. Nothing has been exercised against live provider accounts yet; every
 | Version history on every save; view and restore (restore creates a new version) | ✅ |
 | Greeting preview (TTS proxied through backend) | ✅ mocked · 🔑 live |
 | Browser voice and text testing (signed URL + official browser SDK, lazy-loaded), test feedback saved | 🔑 — needs live key; not covered by automated tests (requires microphone + live engine) |
-| Voice library: catalogue sync, language/gender/type filters, language-specific shared voice loading, previews and custom text proxied through backend | ✅ mocked · 🔑 live |
+| Voice library: full paged public catalogue, multilingual verification, language/gender/type filters, previews and custom text proxied through backend | ✅ mocked · 🔑 live |
 | Voice cloning: consent checkbox + speaker name required, audio magic-byte validation, audited, cloned voices private to workspace, delete when unused | ✅ mocked · 🔑 live |
 | Knowledge base: CRUD, multi-file upload (PDF/DOCX/TXT/CSV, magic-byte checked, 20 MB), web page, text, FAQ editor | ✅ mocked · 🔑 live |
 | Knowledge processing via worker with status, friendly failure reasons, retry; agents re-synced when sources change | ✅ mocked · 🔑 live |
@@ -111,8 +111,8 @@ HTTP layer. Nothing has been exercised against live provider accounts yet; every
 | Past-due status, call/change restriction and scheduled payment reminders | ✅ |
 
 ## Tests
-* Backend: 76 passed with `python -m pytest -q -p no:logging` from `backend`.
-* Frontend: 31 passed; one billing checkout test fails because its expected plan button is not rendered. `npm run typecheck` and `npm run build` pass.
+* Backend: 78 passed with `python -m pytest -q -p no:logging` from `backend`.
+* Frontend: 34 passed with `npm test -- --run`; `npm run typecheck` and `npm run build` pass.
 * `npm audit` and `pip-audit -r requirements.txt` report no known vulnerabilities.
 
 ## Known limitations (Phase 2)

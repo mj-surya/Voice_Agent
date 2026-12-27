@@ -2,20 +2,17 @@
 cloned voices belong to one workspace. Upstream identifiers and preview URLs never leave the backend."""
 import logging
 import re
-from datetime import timedelta
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.core.security import utcnow
 from app.integrations.voice_ai import voices as voice_api
 from app.models import Agent, SystemSetting, Voice
 
 log = logging.getLogger("auralink.voices")
 MAX_PAGES = 10
-CATALOGUE_VERSION = 2
+CATALOGUE_VERSION = 3
 CATALOGUE_KEY = "voice_catalogue"
-LANGUAGE_CATALOGUE_TTL = timedelta(days=7)
 
 LANGUAGE_CODES = {
     "english": "en", "japanese": "ja", "chinese": "zh", "mandarin chinese": "zh", "german": "de",
@@ -61,6 +58,14 @@ def _upsert(db: Session, existing: dict[str, Voice], item: dict, *, include_clon
               if k in ("age", "use_case", "descriptive")}
     labels.update({k: val for k, val in (voice.labels or {}).items()
                    if k in ("shared_owner_id", "shared_source_ref", "shared_added")})
+    language_codes = list(dict.fromkeys(_language_code(code) for code in (item.get("languages") or [])
+                                        if _language_code(code)))
+    if voice.labels and voice.labels.get("supported_languages"):
+        language_codes = list(dict.fromkeys([*voice.labels["supported_languages"], *language_codes]))
+    if voice.language and voice.language not in language_codes:
+        language_codes.insert(0, voice.language)
+    if language_codes:
+        labels["supported_languages"] = language_codes
     if item.get("public_owner_id"):
         labels.update(shared_owner_id=str(item["public_owner_id"])[:128], shared_source_ref=ref)
     voice.labels = labels
@@ -68,6 +73,21 @@ def _upsert(db: Session, existing: dict[str, Voice], item: dict, *, include_clon
     voice.category = (item.get("category") or "library")[:30]
     voice.is_available = True
     return True
+
+
+def upsert_shared_page(db: Session, items: list[dict]) -> list[Voice]:
+    """Persist the currently browsed public library page so selected voices can be used by agents."""
+    existing: dict[str, Voice] = {}
+    for voice in db.scalars(select(Voice).where(Voice.workspace_id.is_(None))):
+        existing[voice.external_ref] = voice
+        if voice.labels and voice.labels.get("shared_source_ref"):
+            existing[voice.labels["shared_source_ref"]] = voice
+    result = []
+    for item in items:
+        if _upsert(db, existing, item, include_cloned=True):
+            result.append(existing[item["ref"]])
+    db.flush()
+    return result
 
 
 def _mark_catalogue_sync(db: Session, key: str = CATALOGUE_KEY, version: int = CATALOGUE_VERSION) -> None:
@@ -98,7 +118,7 @@ def sync_catalogue(db: Session) -> dict:
             break
     removed = 0
     for ref, v in existing.items():
-        if ref not in seen and v.is_available:
+        if not (v.labels or {}).get("shared_owner_id") and ref not in seen and v.is_available:
             v.is_available, removed = False, removed + 1  # keep row so agents referencing it don't break
     _mark_catalogue_sync(db)
     return {"created": created, "updated": updated, "unavailable": removed}
@@ -123,7 +143,7 @@ def sync_language_catalogue(db: Session, language: str) -> int:
             break
     try:
         for page in range(MAX_PAGES):
-            items, has_more = voice_api.search_shared(language, page=page, page_size=100)
+            items, has_more, _total = voice_api.search_shared(language, page=page, page_size=100)
             for item in items:
                 if _upsert(db, existing, item, include_cloned=True):
                     count += 1
@@ -158,14 +178,8 @@ def ensure_catalogue(db: Session, language: str | None = None) -> None:
     try:
         if needs_full_sync:
             sync_catalogue(db)
-        if language and re.fullmatch(r"[a-z]{2,3}", language):
-            key = f"voice_catalogue_language_{language}"
-            language_marker = db.scalar(select(SystemSetting).where(SystemSetting.key == key))
-            stale = (not language_marker or (language_marker.value or {}).get("version") != CATALOGUE_VERSION
-                     or not language_marker.updated_at
-                     or language_marker.updated_at < utcnow() - LANGUAGE_CATALOGUE_TTL)
-            if stale:
-                sync_language_catalogue(db, language)
+        # Public voices are fetched on demand by page and filter. The upstream library
+        # has tens of thousands of entries, so importing it here would time out.
         db.flush()
     except ProviderError as e:
         log.warning("voice catalogue sync failed: %s", e)

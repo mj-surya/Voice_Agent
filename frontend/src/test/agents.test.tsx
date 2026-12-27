@@ -21,7 +21,7 @@ describe("Agent Studio", () => {
     expect(await screen.findByText("Create your first AI agent")).toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: /Customer support/ }));
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url === "/agents" && c.body.template_key === "customer_support")).toBe(true));
-    expect(await screen.findByRole("heading", { name: "Front desk" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Front desk" })).toBeInTheDocument(), { timeout: 4000 });
   });
 
   it("edits an agent and saves a new version with the full payload", async () => {
@@ -55,6 +55,16 @@ describe("Agent Studio", () => {
     }));
   });
 
+  it("lets non-default languages inherit the default voice", async () => {
+    const multilingual = { ...AGENT, supported_languages: ["en", "hi"], language_voices: { en: "v1" } };
+    mockFetch({ ...authed, "GET /agents/options": OPTS, "GET /agents/a1": multilingual,
+      "GET /voices": (url) => ({ body: { items: url.includes("language=hi") ? [] : [VOICE], total: url.includes("language=hi") ? 0 : 1, page: 1, page_size: 100, facets: { languages: ["en", "hi"] } } }) });
+    renderApp("/app/agents/a1?tab=voice");
+    expect(await screen.findByLabelText("Hindi")).toHaveValue("");
+    expect(screen.getByRole("option", { name: "Use default voice" })).toBeInTheDocument();
+    expect(screen.getByText("Optional override. Leave empty to use the default voice.")).toBeInTheDocument();
+  });
+
   it("blocks activation and lists the problems", async () => {
     mockFetch({ ...authed, "GET /agents/options": OPTS, "GET /agents/a1": { ...AGENT, activation_problems: ["Choose a voice."] } });
     renderApp("/app/agents/a1");
@@ -63,12 +73,12 @@ describe("Agent Studio", () => {
   });
 
   it("lets a user place a phone test call from the selected agent", async () => {
-    const activeAgent = { ...AGENT, status: "active" };
-    const liveNumber = { id: "n1", number: "+918047112233", label: "Main line", country: "IN", status: "active",
-      routing_status: "ready", routing_error: null, last_synced_at: null, agent: activeAgent, direction: "both",
+    const draftAgent = { ...AGENT, status: "draft" };
+    const liveNumber = { id: "n1", number: "+918047112233", label: "Main line", country: "IN", status: "inactive",
+      routing_status: "ready", routing_error: null, last_synced_at: null, agent: null, direction: "both",
       can_inbound: true, can_outbound: true, created_at: "" };
-    const calls = mockFetch({ ...authed, "GET /agents": [activeAgent], "GET /agents/options": OPTS,
-      "GET /agents/a1": activeAgent, "GET /numbers": { items: [liveNumber] },
+    const calls = mockFetch({ ...authed, "GET /agents": [draftAgent], "GET /agents/options": OPTS,
+      "GET /agents/a1": draftAgent, "GET /numbers": { items: [liveNumber] },
       "POST /calls/test": { status: 201, body: { call_id: "c1", status: "queued", message: "Calling now." } } });
     renderApp("/app/agents/a1");
     await userEvent.click(await screen.findByRole("button", { name: /Phone test call/ }));

@@ -13,7 +13,7 @@ import type { PhoneNumberItem } from "@/lib/types";
 /** Place a real outbound call from a routed business number to the user's own phone. */
 export default function TestCallDialog({ fromNumberId, fromNumberLabel, agentId, onClose }: { fromNumberId?: string; fromNumberLabel?: string; agentId?: string; onClose: () => void }) {
   const qc = useQueryClient();
-  const { data: agents } = useAgents();
+  const { data: agents, isLoading: agentsLoading, isError: agentsFailed } = useAgents();
   const { data: numbers } = useQuery({
     queryKey: ["numbers"],
     queryFn: () => get<{ items: PhoneNumberItem[] }>("/numbers"),
@@ -25,7 +25,7 @@ export default function TestCallDialog({ fromNumberId, fromNumberLabel, agentId,
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [placed, setPlaced] = useState<string | null>(null);
-  const callingNumbers = numbers?.items.filter((n) => n.status === "active" && n.routing_status === "ready" && n.can_outbound) ?? [];
+  const callingNumbers = numbers?.items.filter((n) => n.routing_status === "ready" && n.can_outbound) ?? [];
   useEffect(() => {
     if (!fromNumberId && !fromNumber && callingNumbers.length) setFromNumber(callingNumbers[0].id);
   }, [fromNumberId, fromNumber, callingNumbers]);
@@ -48,9 +48,12 @@ export default function TestCallDialog({ fromNumberId, fromNumberLabel, agentId,
           <Field label="Agent" htmlFor="tc-agent">
             <Select id="tc-agent" value={agent} onChange={(e) => setAgent(e.target.value)}>
               <option value="">Choose an agent</option>
-              {agents?.filter((a) => a.status === "active").map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+              {agents?.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.status})</option>)}
             </Select>
           </Field>
+          {agentsLoading && <p className="text-xs text-slate-500">Loading agents…</p>}
+          {agentsFailed && <Alert tone="error">Couldn’t load your agents. Refresh this page and try again.</Alert>}
+          {!agentsLoading && !agentsFailed && !agents?.length && <Alert tone="info">Create an agent before placing a test call.</Alert>}
           {fromNumberId ? <Field label="Calling from" htmlFor="tc-from-fixed">
             <Input id="tc-from-fixed" value={fromNumberLabel ?? "Selected business number"} disabled />
           </Field> : <Field label="Calling from" htmlFor="tc-from">

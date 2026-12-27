@@ -29,7 +29,7 @@ export type PhoneSystem = {
 };
 export type Capability = { label: string; status: "implemented" | "awaiting_credentials" | "requires_activation" | "not_implemented"; note: string };
 export type VoiceItem = {
-  id: string; name: string; language: string | null; gender: string | null; accent: string | null; description: string | null;
+    id: string; name: string; language: string | null; languages?: string[]; gender: string | null; accent: string | null; description: string | null;
   category: string; is_cloned: boolean; has_preview: boolean; is_available: boolean; used_by_agents?: number; notice?: string;
 };
 export type AgentSettings = {

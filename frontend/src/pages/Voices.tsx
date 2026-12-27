@@ -53,7 +53,8 @@ export default function Voices() {
               <Card key={v.id} className="flex flex-col p-5">
                 <div className="flex items-start justify-between gap-2">
                   <div><h3 className="font-semibold text-slate-900">{v.name}</h3>
-                    <p className="text-[13px] capitalize text-slate-500">{[v.gender, v.accent, v.language && (LANG[v.language] ?? v.language)].filter(Boolean).join(" · ") || "—"}</p></div>
+                    <p className="text-[13px] capitalize text-slate-500">{[v.gender, v.accent, v.language && (LANG[v.language] ?? v.language)].filter(Boolean).join(" · ") || "—"}</p>
+                    {!!v.languages?.length && <p className="mt-1 text-xs text-slate-500">Languages: {v.languages.map((code) => LANG[code] ?? code).join(", ")}</p>}</div>
                   {v.is_cloned ? <Badge tone="violet">Cloned</Badge> : <Badge>Library</Badge>}
                 </div>
                 {v.description && <p className="mt-2 line-clamp-2 text-[13px] text-slate-600">{v.description}</p>}

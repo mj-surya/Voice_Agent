@@ -128,7 +128,7 @@ Agent updates accept `language` as the default, `supported_languages` as the ena
 | DELETE | /voices/{id} (own cloned voices that no agent uses) |
 | POST | /admin/voices/sync (super admin) |
 
-The voice list exposes supported language filters even before a voice is loaded for a language. Selecting one loads matching public shared voices into the platform catalogue. When an agent first uses a shared voice, the backend adds it to the platform provider account before syncing the agent. Provider language labels and verified-language metadata are normalized to language codes.
+The voice list pages and searches the complete public shared library from the provider, while also including account and workspace voices. Public pages are imported into the local catalogue as they are browsed; verified-language metadata is retained so multilingual voices appear for each language they support. An agent needs one default voice; each other language may use that default or an optional voice override. The backend adds selected shared voices to the platform provider account before syncing the agent.
 
 ## Knowledge base (`knowledge.manage` to change)
 | Method | Path |
@@ -160,6 +160,8 @@ The voice list exposes supported language filters even before a voice is loaded 
 | GET | /conversations/{id} |
 | GET | /conversations/{id}/recording → audio |
 | POST | /conversations/sync |
+
+Test calls can use any saved, synced agent and any ready outbound number, including a draft agent or a number not yet assigned for inbound calls. The test destination is validated and suppression rules still apply.
 
 ## Admin (super admin only)
 | Method | Path |

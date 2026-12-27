@@ -14,6 +14,7 @@ from app.integrations.voice_ai import client as voice_ai
 from app.integrations.voice_ai import conversations as conv_api
 from app.models import Agent, CallRecord, CallSummary, Conversation, ConversationTranscript, PhoneNumber
 from app.services import audit
+from app.services import agents as agents_svc
 from app.services import calls as svc
 
 router = APIRouter(tags=["calls"])
@@ -137,6 +138,12 @@ def test_call(body: TestCallIn, request: Request, ctx: WorkspaceContext = Depend
     agent = ctx.db.get(Agent, agent_id) if agent_id else None
     if not agent or agent.workspace_id != ctx.workspace_id:
         raise AppError("Choose an agent for this call.", "validation_error", 422, {"fields": {"agent_id": "Choose an agent."}})
+    if not agent.voice_id:
+        raise AppError("Choose a default voice before placing a test call.", "agent_not_ready", 409)
+    if agent.sync_status != "synced" and not agents_svc.sync_safely(ctx.db, agent):
+        ctx.db.commit()
+        raise AppError(agent.sync_error or "Save and sync the agent before placing a test call.",
+                       "agent_sync_failed", 502)
     rec = svc.place_test_call(ctx.db, ctx.workspace, number=number, agent=agent, to_number=body.to_number, user_id=ctx.user.id)
     audit.record(ctx.db, "call.test_placed", actor_id=ctx.user.id, workspace_id=ctx.workspace_id, target_type="call",
                  target_id=rec.id, details={"to": rec.to_number, "agent_id": agent.id}, request=request)

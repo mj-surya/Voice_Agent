@@ -35,24 +35,63 @@ def list_voices(ctx: WorkspaceContext = Depends(VIEW), q: str | None = Query(def
                 language: str | None = None, gender: str | None = None, category: str | None = None,
                 page: int = Query(default=1, ge=1), page_size: int = Query(default=24, ge=1, le=100)):
     svc.ensure_catalogue(ctx.db, language)
-    ctx.db.commit()
-    query = svc.visible_query(ctx.workspace_id)
-    if q:
-        like = f"%{q.strip()}%"
-        query = query.where(or_(Voice.name.ilike(like), Voice.description.ilike(like), Voice.accent.ilike(like)))
-    if language:
-        query = query.where(Voice.language == language)
-    if gender:
-        query = query.where(Voice.gender == gender)
-    if category == "cloned":
-        query = query.where(Voice.is_cloned.is_(True))
-    elif category == "library":
-        query = query.where(Voice.is_cloned.is_(False))
-    total = ctx.db.scalar(select(func.count()).select_from(query.subquery()))
-    rows = ctx.db.scalars(query.order_by(Voice.is_cloned.desc(), Voice.name).offset((page - 1) * page_size).limit(page_size))
+    rows, total, provider_success = [], 0, False
+    if voice_ai.configured() and category != "cloned":
+        try:
+            shared, _has_more, public_total = voice_api.search_shared(
+                language=language, query=q.strip() if q else None, gender=gender,
+                page=page - 1, page_size=page_size)
+            provider_success = True
+            public_rows = svc.upsert_shared_page(ctx.db, shared)
+            local_rows = list(ctx.db.scalars(svc.visible_query(ctx.workspace_id)))
+            extras = []
+            needle = q.strip().lower() if q else None
+            for voice in local_rows:
+                labels = voice.labels or {}
+                if labels.get("shared_owner_id"):
+                    continue  # shared voices are already in the provider's paginated results
+                if category == "library" and voice.is_cloned:
+                    continue
+                if needle and needle not in " ".join((voice.name, voice.description or "", voice.accent or "")).lower():
+                    continue
+                if language and language not in (labels.get("supported_languages") or [voice.language]):
+                    continue
+                if gender and (voice.gender or "") != gender:
+                    continue
+                extras.append(voice)
+            extras.sort(key=lambda voice: (voice.is_cloned is False, voice.name.lower()))
+            total = public_total + len(extras)
+            start = (page - 1) * page_size
+            if start + page_size > public_total:
+                extras_start = max(0, start - public_total)
+                extras_count = page_size - max(0, public_total - start)
+                public_rows.extend(extras[extras_start:extras_start + extras_count])
+            rows = public_rows
+            ctx.db.commit()
+        except ProviderError:
+            ctx.db.rollback()
+    if not rows and not provider_success:
+        query = svc.visible_query(ctx.workspace_id)
+        if q:
+            like = f"%{q.strip()}%"
+            query = query.where(or_(Voice.name.ilike(like), Voice.description.ilike(like), Voice.accent.ilike(like)))
+        if gender:
+            query = query.where(Voice.gender == gender)
+        if category == "cloned":
+            query = query.where(Voice.is_cloned.is_(True))
+        elif category == "library":
+            query = query.where(Voice.is_cloned.is_(False))
+        cached = list(ctx.db.scalars(query.order_by(Voice.is_cloned.desc(), Voice.name)))
+        if language:
+            cached = [voice for voice in cached
+                      if language in ((voice.labels or {}).get("supported_languages") or ([voice.language] if voice.language else []))]
+        total = len(cached)
+        rows = cached[(page - 1) * page_size:page * page_size]
     counts = svc.usage_counts(ctx.db, ctx.workspace_id)
     base = svc.visible_query(ctx.workspace_id).subquery()
     catalogue_languages = {x for x in ctx.db.scalars(select(base.c.language).distinct()) if x}
+    for voice in ctx.db.scalars(svc.visible_query(ctx.workspace_id)):
+        catalogue_languages.update((voice.labels or {}).get("supported_languages", []))
     facets = {"languages": sorted(catalogue_languages | set(LANGUAGES)),
               "genders": sorted(x for x in ctx.db.scalars(select(base.c.gender).distinct()) if x)}
     return {"items": [{**voice_out(v), "used_by_agents": counts.get(v.id, 0)} for v in rows],

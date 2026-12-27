@@ -27,6 +27,8 @@ Serve `frontend/dist` through Nginx and proxy `/api/` to the API service on `127
 
 Create `/etc/auralink/auralink.env` with owner `root`, group `auralink`, and mode `0640`. Start from `backend/.env.example`; never store the real file in the repository. Set `APP_ENV=production`, `DEMO_MODE=false`, strong `SECRET_KEY` and `ENCRYPTION_KEY`, PostgreSQL `DATABASE_URL`, `REDIS_URL`, `PUBLIC_APP_URL`, `PUBLIC_API_URL`, `FRONTEND_ORIGINS`, and SMTP settings.
 
+For Gmail, set `EMAIL_BACKEND=smtp`, `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USE_TLS=true`, `SMTP_USERNAME` to the sending Gmail address, `SMTP_PASSWORD` to a Google App Password, and `EMAIL_FROM` to that same address or a verified Gmail alias. Keep the password only in the host secret file. Restart the API and worker after changing these values.
+
 Add the platform-owned telephony settings:
 
 ```text

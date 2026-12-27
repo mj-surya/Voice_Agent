@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { PhoneCall, PhoneOutgoing, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { Link } from "react-router-dom";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -34,6 +35,12 @@ export default function Numbers() {
         badge={limit != null ? <Badge>{used} / {limit} numbers</Badge> : undefined}
         actions={manage && <Button onClick={() => setPurchaseOpen(true)} disabled={!serviceReady || (limit != null && used >= limit)}><Plus />Buy phone number</Button>} />
       {data && !serviceReady && <Alert tone="warning" title="Phone service is not ready yet">Auralink will enable number purchasing and calls when the managed phone service is ready.</Alert>}
+      {data && serviceReady && limit === 0 && <Alert tone="warning" title="Your current plan doesn’t include phone numbers">
+        Choose a plan with phone numbers in <Link to="/app/billing" className="font-medium underline">Usage &amp; billing</Link> to purchase a number.
+      </Alert>}
+      {data && serviceReady && limit != null && limit > 0 && used >= limit && <Alert tone="warning" title="Phone number limit reached">
+        Your plan allows {limit} phone number{limit === 1 ? "" : "s"}. Open <Link to="/app/billing" className="font-medium underline">Usage &amp; billing</Link> to upgrade your limit.
+      </Alert>}
       {isLoading ? <Skeleton className="h-60" /> : !data?.items.length ? (
         <Card><EmptyState icon={PhoneCall} title="No phone numbers yet" description="Search available numbers, purchase one in Auralink, then assign it to an active AI agent." /></Card>
       ) : (

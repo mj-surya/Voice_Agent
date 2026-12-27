@@ -9,6 +9,15 @@ const NUM = { id: "n1", number: "+918047112233", label: "Main line", country: "I
   last_synced_at: null, agent: null, direction: null, can_inbound: true, can_outbound: true, created_at: "" };
 
 describe("Phone numbers", () => {
+  it("explains when the current plan does not include phone numbers", async () => {
+    mockFetch({ ...authed, "GET /workspaces": [{ ...WS, limits: { max_numbers: 0 } }],
+      "GET /numbers": { items: [], routing: { phone_system_connected: true, flow_configured: true } } });
+    renderApp("/app/numbers");
+    expect(await screen.findByText("Your current plan doesn’t include phone numbers")).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Usage & billing" }).at(-1)).toHaveAttribute("href", "/app/billing");
+    expect(screen.getByRole("button", { name: /Buy phone number/ })).toBeDisabled();
+  });
+
   it("searches and purchases an available number in Auralink", async () => {
     let items: any[] = [];
     const calls = mockFetch({ ...authed, "GET /agents": [AGENT],
@@ -55,9 +64,9 @@ describe("Phone numbers", () => {
   });
 
   it("lets a user choose an agent and caller number for a phone test from Agent Studio", async () => {
-    const live = { ...NUM, status: "active", agent: { id: "a1", name: "Front desk", status: "active" } };
-    const activeAgent = { ...AGENT, status: "active" };
-    const calls = mockFetch({ ...authed, "GET /agents": [activeAgent], "GET /agents/options": { languages: [], model_tiers: [], engine_ready: true },
+    const live = { ...NUM, status: "inactive", agent: null };
+    const draftAgent = { ...AGENT, status: "draft" };
+    const calls = mockFetch({ ...authed, "GET /agents": [draftAgent], "GET /agents/options": { languages: [], model_tiers: [], engine_ready: true },
       "GET /agents/templates": [], "GET /numbers": { items: [live], routing: { phone_system_connected: true, flow_configured: true } },
       "POST /calls/test": { status: 201, body: { call_id: "c2", status: "queued", message: "Calling now." } } });
     renderApp("/app/agents");
