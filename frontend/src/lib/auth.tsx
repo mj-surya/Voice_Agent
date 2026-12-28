@@ -9,7 +9,7 @@ type AuthState = {
   workspace: Workspace | null;
   ready: boolean;
   login: (email: string, password: string) => Promise<User>;
-  register: (data: { full_name: string; email: string; password: string; business_name: string }) => Promise<void>;
+  register: (data: { full_name: string; email: string; password: string; business_name: string }) => Promise<boolean>;
   logout: () => Promise<void>;
   switchWorkspace: (id: string) => void;
   reload: () => Promise<void>;
@@ -69,10 +69,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return loadContext();
       },
       register: async (data) => {
-        const r = await post("/auth/register", data, false);
+        const r = await post<{ access_token: string; workspace_id: string; verification_email_sent?: boolean }>("/auth/register", data, false);
         session.setToken(r.access_token);
         session.setWorkspace(r.workspace_id);
         await loadContext();
+        return r.verification_email_sent !== false;
       },
       logout: async () => {
         try { await post("/auth/logout", undefined, false); } finally { clear(); }

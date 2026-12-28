@@ -1,6 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { toast } from "sonner";
 import { z } from "zod";
 import { AuthLayout } from "@/components/layout/AuthLayout";
 import { Button } from "@/components/ui/button";
@@ -25,7 +26,10 @@ export default function Register() {
 
   const onSubmit = async (v: F) => {
     try {
-      await signUp(v);
+      const verificationEmailSent = await signUp(v);
+      if (!verificationEmailSent) {
+        toast.warning("Account created, but the verification email couldn't be sent. Check the email service settings.");
+      }
       nav(invite ? `/accept-invite?token=${invite}` : "/onboarding", { replace: true });
     } catch (e) {
       applyServerErrors(e, setError);

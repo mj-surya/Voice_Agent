@@ -42,11 +42,13 @@ def _csrf(x_requested_with: str | None) -> None:
 @router.post("/register", status_code=201, dependencies=[Depends(rate_limit("register", 10, 3600))])
 def register(body: RegisterIn, request: Request, response: Response, db: Session = Depends(get_db)):
     bind_admin(db)
-    user, ws = svc.register(db, body.full_name, body.email, body.password, body.business_name, request)
+    user, ws, verification_email_sent = svc.register(
+        db, body.full_name, body.email, body.password, body.business_name, request)
     access, raw = svc.start_session(db, user, request)
     db.commit()
     _set_refresh(response, raw)
-    return {**_token_body(access), "user": svc.user_out(user), "workspace_id": ws.id}
+    return {**_token_body(access), "user": svc.user_out(user), "workspace_id": ws.id,
+            "verification_email_sent": verification_email_sent}
 
 
 @router.post("/login", dependencies=[Depends(rate_limit("login", 20, 60))])
@@ -114,8 +116,11 @@ def verify_email(body: TokenIn, db: Session = Depends(get_db)):
 def resend_verification(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     if user.email_verified_at:
         return {"message": "Your email address is already verified."}
-    svc.send_verification(db, user)
+    email_sent = svc.send_verification(db, user)
     db.commit()
+    if not email_sent:
+        raise AppError("We couldn't send the verification email. Please try again later.",
+                       "email_delivery_failed", 503)
     return {"message": "We've sent a new verification link."}
 
 

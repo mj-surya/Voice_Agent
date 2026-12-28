@@ -12,6 +12,20 @@ def test_register_creates_user_workspace_and_owner_role(client):
     assert "members.manage" in ws["permissions"]
 
 
+def test_register_succeeds_when_verification_email_is_unavailable(client, monkeypatch):
+    def fail_email(*_args, **_kwargs):
+        raise OSError("Network is unreachable")
+
+    monkeypatch.setattr("app.services.auth.send_email", fail_email)
+    r = client.post("/api/v1/auth/register", json={
+        "full_name": "Asha Owner", "email": "owner@example.com", "password": PASSWORD,
+        "business_name": "Acme Corp",
+    })
+    assert r.status_code == 201
+    assert r.json()["verification_email_sent"] is False
+    assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {r.json()['access_token']}"}).status_code == 200
+
+
 def test_register_validation_and_duplicates(client):
     r = client.post("/api/v1/auth/register", json={"full_name": "A", "email": "bad", "password": "short", "business_name": "X"})
     assert r.status_code == 422

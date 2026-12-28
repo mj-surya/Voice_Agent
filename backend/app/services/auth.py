@@ -1,3 +1,4 @@
+import logging
 import re
 import uuid
 from datetime import timedelta
@@ -16,6 +17,7 @@ from app.services.email import send_email
 
 MAX_FAILED = 8
 LOCK_MINUTES = 15
+log = logging.getLogger("auralink.auth")
 
 
 def user_out(u: User) -> dict:
@@ -50,16 +52,23 @@ def issue_email_token(db: Session, user: User, purpose: str, ttl: timedelta) -> 
     return raw
 
 
-def send_verification(db: Session, user: User) -> None:
+def send_verification(db: Session, user: User) -> bool:
     raw = issue_email_token(db, user, "verify_email", timedelta(hours=settings.email_token_hours))
     link = f"{settings.public_app_url}/verify-email?token={raw}"
-    send_email(user.email, "Verify your Auralink email",
-               f"Hi {user.full_name},\n\nConfirm your email address to finish setting up Auralink:\n{link}\n\n"
-               f"This link expires in {settings.email_token_hours} hours.")
+    try:
+        send_email(user.email, "Verify your Auralink email",
+                   f"Hi {user.full_name},\n\nConfirm your email address to finish setting up Auralink:\n{link}\n\n"
+                   f"This link expires in {settings.email_token_hours} hours.")
+    except Exception as exc:
+        # Mail is an optional side effect. In particular, free Render services block SMTP,
+        # so an unavailable mail server must not roll back a new account.
+        log.warning("Verification email delivery failed: %s", exc)
+        return False
+    return True
 
 
 def register(db: Session, full_name: str, email: str, password: str, business_name: str,
-             request: Request | None = None) -> tuple[User, Workspace]:
+             request: Request | None = None) -> tuple[User, Workspace, bool]:
     email = email.lower()
     if db.scalar(select(User.id).where(User.email == email)):
         raise Conflict("An account with this email already exists. Try signing in instead.")
@@ -67,11 +76,11 @@ def register(db: Session, full_name: str, email: str, password: str, business_na
     db.add(user)
     db.flush()
     ws = create_workspace(db, user, business_name)
-    send_verification(db, user)
+    email_sent = send_verification(db, user)
     audit.record(db, "user.registered", actor_id=user.id, workspace_id=ws.id, target_type="user",
                  target_id=user.id, request=request)
     db.commit()
-    return user, ws
+    return user, ws, email_sent
 
 
 def authenticate(db: Session, email: str, password: str, request: Request | None = None) -> User:
