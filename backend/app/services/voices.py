@@ -57,7 +57,8 @@ def _upsert(db: Session, existing: dict[str, Voice], item: dict, *, include_clon
     labels = {k: str(val)[:60] for k, val in (item.get("labels") or {}).items()
               if k in ("age", "use_case", "descriptive")}
     labels.update({k: val for k, val in (voice.labels or {}).items()
-                   if k in ("shared_owner_id", "shared_source_ref", "shared_added")})
+                   if k in ("shared_owner_id", "shared_source_ref", "shared_added",
+                            "shared_free_users_allowed", "shared_add_blocked_reason")})
     language_codes = list(dict.fromkeys(_language_code(code) for code in (item.get("languages") or [])
                                         if _language_code(code)))
     if voice.labels and voice.labels.get("supported_languages"):
@@ -67,7 +68,10 @@ def _upsert(db: Session, existing: dict[str, Voice], item: dict, *, include_clon
     if language_codes:
         labels["supported_languages"] = language_codes
     if item.get("public_owner_id"):
-        labels.update(shared_owner_id=str(item["public_owner_id"])[:128], shared_source_ref=ref)
+        labels.update(shared_owner_id=str(item["public_owner_id"])[:128], shared_source_ref=ref,
+                      shared_free_users_allowed=item.get("free_users_allowed"),
+                      shared_add_blocked_reason=(str(item["add_blocked_reason"])[:100]
+                                                 if item.get("add_blocked_reason") else None))
     voice.labels = labels
     voice.preview_url = item.get("preview_url")
     voice.category = (item.get("category") or "library")[:30]

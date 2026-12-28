@@ -2,7 +2,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import or_, select
+from sqlalchemy import select
 
 from app.api.deps import WorkspaceContext, require_permission
 from app.core.errors import AppError, NotFound
@@ -78,14 +78,22 @@ def _check_voice(ctx: WorkspaceContext, voice_id: str | None) -> None:
     if not v or (v.workspace_id not in (None, ctx.workspace_id)) or not v.is_available:
         raise AppError("Choose a voice from the voice library.", "validation_error", 422,
                        {"fields": {"voice_id": "Choose a voice from the voice library."}})
+    if not svc.voice_is_usable(v):
+        message = "This voice is not available on the connected voice account. Choose another voice."
+        raise AppError(message, "validation_error", 422, {"fields": {"voice_id": message}})
 
 
 def _default_voice(ctx: WorkspaceContext, language: str) -> str | None:
     from app.services.voices import ensure_catalogue
     ensure_catalogue(ctx.db)
-    q = select(Voice.id).where(Voice.workspace_id.is_(None), Voice.is_available.is_(True))
-    return ctx.db.scalar(q.where(or_(Voice.language == language, Voice.language.is_(None))).order_by(Voice.name).limit(1)) \
-        or ctx.db.scalar(q.order_by(Voice.name).limit(1))
+    # New drafts start with an account-owned voice. A shared library voice may need
+    # an explicit add operation and can be blocked by the platform account's plan.
+    voices = list(ctx.db.scalars(select(Voice).where(
+        Voice.workspace_id.is_(None), Voice.is_available.is_(True)).order_by(Voice.name)))
+    safe = [voice for voice in voices if not (voice.labels or {}).get("shared_owner_id")
+            or (voice.labels or {}).get("shared_added")]
+    preferred = [voice for voice in safe if voice.language in (language, None)]
+    return (preferred or safe)[0].id if (preferred or safe) else None
 
 
 @router.get("/templates")

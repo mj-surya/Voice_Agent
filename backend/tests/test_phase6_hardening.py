@@ -4,10 +4,19 @@ import json
 
 from sqlalchemy import select
 
+from app.core import db as db_module
 from app.core.db import SessionLocal
 from app.core.tenancy import bind_admin, bind_workspace
 from app.models import Base, WorkspaceMember
 from conftest import make_admin, register
+
+
+def test_managed_postgres_urls_use_the_psycopg_driver(monkeypatch):
+    urls = []
+    monkeypatch.setattr(db_module, "create_engine", lambda url, **_kwargs: urls.append(url) or object())
+    db_module.make_engine("postgres://user:pass@localhost/demo")
+    db_module.make_engine("postgresql://user:pass@localhost/demo")
+    assert urls == ["postgresql+psycopg://user:pass@localhost/demo"] * 2
 
 
 def test_maintenance_mode_blocks_workspace_routes_but_leaves_admin_available(client):

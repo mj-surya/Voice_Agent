@@ -65,6 +65,15 @@ describe("Agent Studio", () => {
     expect(screen.getByText("Optional override. Leave empty to use the default voice.")).toBeInTheDocument();
   });
 
+  it("keeps voices blocked by the connected provider plan out of agent selection", async () => {
+    const blocked = { ...VOICE, id: "v-blocked", name: "Plan restricted voice", is_usable: false };
+    mockFetch({ ...authed, "GET /agents/options": OPTS, "GET /agents/a1": AGENT,
+      "GET /voices": { items: [VOICE, blocked], total: 2, page: 1, page_size: 100, facets: { languages: ["en"] } } });
+    renderApp("/app/agents/a1?tab=voice");
+    const blockedOption = await screen.findByRole("option", { name: /Plan restricted voice.*unavailable on connected voice plan/ });
+    expect(blockedOption).toBeDisabled();
+  });
+
   it("blocks activation and lists the problems", async () => {
     mockFetch({ ...authed, "GET /agents/options": OPTS, "GET /agents/a1": { ...AGENT, activation_problems: ["Choose a voice."] } });
     renderApp("/app/agents/a1");
@@ -124,5 +133,13 @@ describe("Voice library", () => {
     expect(container.innerHTML.toLowerCase()).not.toMatch(/elevenlabs|exotel|razorpay/);
     await userEvent.click(screen.getByRole("button", { name: /Clone a voice/ }));
     expect(screen.getByRole("button", { name: /Create voice/ })).toBeDisabled();
+  });
+
+  it("labels library voices that the connected provider plan cannot use", async () => {
+    const blocked = { ...VOICE, id: "v-blocked", name: "Plan restricted voice", is_usable: false };
+    mockFetch({ ...authed, "GET /voices": { items: [blocked], total: 1, page: 1, page_size: 24, facets: { languages: ["en"], genders: ["female"] }, engine_ready: true } });
+    renderApp("/app/voices");
+    expect(await screen.findByText("Plan restricted voice")).toBeInTheDocument();
+    expect(screen.getByText(/Unavailable on the connected ElevenLabs plan/)).toBeInTheDocument();
   });
 });

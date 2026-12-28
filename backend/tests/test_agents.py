@@ -15,6 +15,7 @@ class FakeEngine:
         self.calls: list[tuple[str, str, bytes]] = []
         self.fail_kb = False
         self.n = 0
+        self.tier = "creator"
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
         p, m = req.url.path, req.method
@@ -22,6 +23,8 @@ class FakeEngine:
         self.n += 1
         if p == "/v1/convai/agents/create":
             return httpx.Response(200, json={"agent_id": f"agt_{self.n}"})
+        if p == "/v1/user":
+            return httpx.Response(200, json={"subscription": {"tier": self.tier}})
         if p.startswith("/v1/convai/agents/") and m in ("PATCH", "DELETE"):
             return httpx.Response(200, json={})
         if p == "/v1/convai/conversation/get-signed-url":
@@ -39,12 +42,21 @@ class FakeEngine:
             if language == "fr":
                 return httpx.Response(200, json={"has_more": False, "voices": [
                     {"public_owner_id": "owner_fr", "voice_id": "v_fr", "name": "Claire", "category": "professional",
-                     "language": "fr", "gender": "Female", "accent": "French", "preview_url": "https://cdn.invalid/claire.mp3"},
+                     "language": "fr", "gender": "Female", "accent": "French", "free_users_allowed": True,
+                     "preview_url": "https://cdn.invalid/claire.mp3"},
+                ], "total_count": 1})
+            if req.url.params.get("search") in ("Blocked", "Allowed"):
+                return httpx.Response(200, json={"has_more": False, "voices": [
+                    {"public_owner_id": "owner_blocked", "voice_id": "v_blocked", "name": "Blocked voice",
+                     "category": "professional", "language": language or "ta",
+                     "free_users_allowed": req.url.params.get("search") == "Allowed",
+                     "preview_url": "https://cdn.invalid/blocked.mp3"},
                 ], "total_count": 1})
             if language in ("hi", "ta") or req.url.params.get("search") == "Mira":
                 return httpx.Response(200, json={"has_more": False, "voices": [
                     {"public_owner_id": "owner_multi", "voice_id": "v_multi", "name": "Mira", "category": "professional",
                      "language": "en", "gender": "Female", "accent": "Indian", "preview_url": "https://cdn.invalid/mira.mp3",
+                     "free_users_allowed": True,
                      "verified_languages": [{"language": "en", "model_id": "eleven_multilingual_v2"},
                                              {"language": "hi", "model_id": "eleven_multilingual_v2"},
                                              {"language": "ta", "model_id": "eleven_multilingual_v2"}]},
@@ -76,6 +88,9 @@ class FakeEngine:
 def engine(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "voice_ai_api_key", "test-key")
     monkeypatch.setattr(settings, "storage_dir", str(tmp_path))
+    from app.services import agents as agent_service
+    monkeypatch.setattr(agent_service, "_VOICE_ACCOUNT_TIER", None)
+    monkeypatch.setattr(agent_service, "_VOICE_ACCOUNT_CHECKED_AT", 0.0)
     e = FakeEngine()
     mock_http(e)
     return e
@@ -187,6 +202,23 @@ def test_voice_library_lists_multilingual_shared_voices_by_each_verified_languag
     assert response.json()["total"] == 1
     searched = a.get("/api/v1/voices?language=hi&q=Mira")
     assert searched.status_code == 200 and searched.json()["items"][0]["id"] == voice["id"]
+
+
+def test_voice_blocked_for_free_provider_plan_is_not_selectable(client, engine):
+    engine.tier = "free"
+    a = register(client)
+    ag = a.post("/api/v1/agents", json={"name": "Voice plan check"}).json()
+    listing = a.get("/api/v1/voices?language=ta&q=Blocked")
+    assert listing.status_code == 200
+    voice = listing.json()["items"][0]
+    assert voice["is_usable"] is False
+    allowed_by_voice_owner = a.get("/api/v1/voices?language=ta&q=Allowed").json()["items"][0]
+    assert allowed_by_voice_owner["is_usable"] is False  # free provider accounts cannot use shared voices via API
+    payload = {"name": "Voice plan check", "language": "en", "voice_id": voice["id"],
+               "supported_languages": ["en"], "settings": ag["settings"]}
+    response = a.put(f"/api/v1/agents/{ag['id']}", json=payload)
+    assert response.status_code == 422
+    assert "connected voice account" in response.json()["error"]["details"]["fields"]["voice_id"]
 
 
 def test_validation_errors(client, engine):

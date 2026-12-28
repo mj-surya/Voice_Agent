@@ -15,7 +15,9 @@ def _norm(v: dict) -> dict:
             "languages": languages,
             "gender": labels.get("gender"), "accent": labels.get("accent"),
             "description": v.get("description") or labels.get("description"), "labels": labels,
-            "preview_url": v.get("preview_url")}
+            "preview_url": v.get("preview_url"),
+            "free_users_allowed": v.get("free_users_allowed"),
+            "add_blocked_reason": v.get("add_blocked_reason")}
 
 
 def search(query: str | None = None, page_size: int = 50, next_page_token: str | None = None,
@@ -51,7 +53,9 @@ def search_shared(language: str | None = None, page: int = 0, page_size: int = 1
                     gender=voice.get("gender") or item["gender"],
                     accent=voice.get("accent") or item["accent"],
                     description=voice.get("description") or item["description"],
-                    public_owner_id=voice.get("public_owner_id"))
+                    public_owner_id=voice.get("public_owner_id"),
+                    free_users_allowed=voice.get("free_users_allowed"),
+                    add_blocked_reason=voice.get("add_blocked_reason"))
         items.append(item)
     total = int(data.get("total_count") or 0)
     if not total:

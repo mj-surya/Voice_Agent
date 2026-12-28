@@ -1,6 +1,7 @@
 """Agent Studio domain logic: prompt composition, provider sync, activation checks and version snapshots.
 Provider names stay inside app.integrations; this layer only sees ProviderError kinds."""
 import logging
+import time
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -16,6 +17,9 @@ from app.models import Agent, AgentVersion, KnowledgeBase, Voice, agent_knowledg
 from app.services.knowledge import ready_locators
 
 log = logging.getLogger("auralink.agents")
+
+_VOICE_ACCOUNT_TIER: str | None = None
+_VOICE_ACCOUNT_CHECKED_AT = 0.0
 
 LANGUAGES = {
     "en": "English", "ja": "Japanese", "zh": "Chinese", "de": "German", "hi": "Hindi", "fr": "French",
@@ -38,6 +42,31 @@ SNAPSHOT_FIELDS = ("name", "description", "purpose", "language", "voice_id", "fi
 
 def merged_settings(agent: Agent) -> dict:
     return {**DEFAULT_SETTINGS, **(agent.settings or {})}
+
+
+def voice_is_usable(voice: Voice | None) -> bool:
+    """Check a voice against the connected ElevenLabs account before saving or syncing it."""
+    if not voice or not voice.is_available:
+        return False
+    labels = voice.labels or {}
+    if not labels.get("shared_owner_id") or labels.get("shared_added"):
+        return True
+    if labels.get("shared_add_blocked_reason"):
+        return False
+    allowed_on_free = labels.get("shared_free_users_allowed")
+    global _VOICE_ACCOUNT_TIER, _VOICE_ACCOUNT_CHECKED_AT
+    now = time.monotonic()
+    if now - _VOICE_ACCOUNT_CHECKED_AT >= 60:
+        try:
+            _VOICE_ACCOUNT_TIER = (voice_ai.account().get("tier") or "").lower() or None
+        except ProviderError:
+            _VOICE_ACCOUNT_TIER = None
+        _VOICE_ACCOUNT_CHECKED_AT = now
+    if _VOICE_ACCOUNT_TIER == "free":
+        return False
+    if _VOICE_ACCOUNT_TIER is None and allowed_on_free is False:
+        return False
+    return True
 
 
 def language_options(db: Session, workspace_id: str) -> list[dict[str, str]]:
@@ -117,6 +146,9 @@ def sync(db: Session, agent: Agent) -> None:
         selected = db.get(Voice, voice_id)
         labels = dict(selected.labels or {}) if selected else {}
         owner_id = labels.get("shared_owner_id")
+        if selected and not voice_is_usable(selected):
+            raise ProviderError("validation", "voice_ai", 422,
+                                "selected shared voice cannot be added to the connected account")
         if selected and owner_id and not labels.get("shared_added"):
             source_ref = labels.get("shared_source_ref") or selected.external_ref
             selected.external_ref = voice_api.add_shared(owner_id, source_ref, selected.name)
@@ -140,7 +172,9 @@ def sync_safely(db: Session, agent: Agent) -> bool:
         return True
     except ProviderError as e:
         log.warning("agent %s sync failed: %s", agent.id, e)
-        agent.sync_status, agent.sync_error = "failed", friendly(e)[:300]
+        message = ("The selected voice can't be used with the connected voice account. Choose another voice, then save."
+                   if e.detail == "selected shared voice cannot be added to the connected account" else friendly(e))
+        agent.sync_status, agent.sync_error = "failed", message[:300]
         return False
 
 
@@ -152,6 +186,8 @@ def activation_problems(db: Session, agent: Agent) -> list[str]:
         problems.append("Write instructions for the agent (at least a sentence or two).")
     if not agent.voice_id:
         problems.append("Choose a voice.")
+    elif not voice_is_usable(db.get(Voice, agent.voice_id)):
+        problems.append("Choose a voice that is available on the connected voice account.")
     if not voice_ai.configured():
         problems.append("The voice engine isn't enabled on this platform yet. Please contact support.")
     return problems
@@ -192,10 +228,13 @@ def voice_out(v: Voice | None) -> dict | None:
     if not v:
         return None
     languages = list(dict.fromkeys((v.labels or {}).get("supported_languages", []) or ([v.language] if v.language else [])))
+    usable = voice_is_usable(v)
     return {"id": v.id, "name": v.name, "language": v.language, "languages": languages,
             "gender": v.gender, "accent": v.accent,
             "description": v.description, "category": "cloned" if v.is_cloned else (v.category or "library"),
-            "is_cloned": v.is_cloned, "has_preview": bool(v.preview_url), "is_available": v.is_available}
+            "is_cloned": v.is_cloned, "has_preview": bool(v.preview_url), "is_available": v.is_available,
+            "is_usable": usable,
+            "unavailable_reason": None if usable else "This voice cannot be added on the connected voice account."}
 
 
 def agent_out(db: Session, agent: Agent, detail: bool = False) -> dict:

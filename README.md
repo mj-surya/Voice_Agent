@@ -107,6 +107,7 @@ External services are mocked at the HTTP-transport layer (`HttpClient.transport 
 
 ## Deployment
 See **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)** for direct Linux host deployment. It covers PostgreSQL, Redis, Celery worker and beat, Nginx with TLS, migrations, backups and monitoring.
+For a temporary Render demo, see **[docs/RENDER_TEMP_DEMO.md](docs/RENDER_TEMP_DEMO.md)**. It deploys a free frontend, API and Postgres database from `render.yaml` and lists the Free tier limits.
 
 ## Configuration
 Every setting is in `backend/.env.example`. In production the API **refuses to start** if any of these are true:

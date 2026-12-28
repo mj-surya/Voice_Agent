@@ -11,6 +11,12 @@ class Base(DeclarativeBase):
 
 
 def make_engine(url: str):
+    # Render and several managed Postgres services provide postgres:// URLs.
+    # Use psycopg 3 explicitly so the deployment doesn't depend on psycopg2.
+    if url.startswith("postgres://"):
+        url = "postgresql+psycopg://" + url.removeprefix("postgres://")
+    elif url.startswith("postgresql://"):
+        url = "postgresql+psycopg://" + url.removeprefix("postgresql://")
     kwargs: dict = {"pool_pre_ping": True, "future": True}
     if url.startswith("sqlite"):
         kwargs["connect_args"] = {"check_same_thread": False}

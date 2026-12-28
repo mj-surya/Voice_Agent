@@ -166,7 +166,7 @@ export default function AgentEditor() {
             {agent.voice && opts?.engine_ready && <div className="md:col-span-2"><PlayButton path={`/agents/${agent.id}/preview-greeting`} body={{ text: draft.first_message }} label="Hear greeting" /></div>}
           </CardBody></Card>
         )}
-        {tab === "voice" && <VoiceTab draft={draft} set={set} setS={setS} engineReady={!!opts?.engine_ready} />}
+        {tab === "voice" && <VoiceTab draft={draft} set={set} setS={setS} errors={errors} engineReady={!!opts?.engine_ready} />}
         {tab === "behaviour" && (
           <Card><CardBody className="grid gap-5 md:grid-cols-2">
             <Field label="Personality" htmlFor="personality"><Input id="personality" value={draft.settings.personality} maxLength={300} onChange={(e) => setS("personality", e.target.value)} placeholder="Warm, patient and reassuring" /></Field>
@@ -217,7 +217,7 @@ export default function AgentEditor() {
   );
 }
 
-function VoiceTab({ draft, set, setS, engineReady }: { draft: Draft; set: <K extends keyof Draft>(k: K, v: Draft[K]) => void; setS: <K extends keyof AgentSettings>(k: K, v: AgentSettings[K]) => void; engineReady: boolean }) {
+function VoiceTab({ draft, set, setS, errors, engineReady }: { draft: Draft; set: <K extends keyof Draft>(k: K, v: Draft[K]) => void; setS: <K extends keyof AgentSettings>(k: K, v: AgentSettings[K]) => void; errors: Record<string, string>; engineReady: boolean }) {
   const { data: opts } = useAgentOptions();
   const [voiceSearch, setVoiceSearch] = useState("");
   const queries = useQueries({ queries: draft.supported_languages.map((language) => ({
@@ -248,12 +248,13 @@ function VoiceTab({ draft, set, setS, engineReady }: { draft: Draft; set: <K ext
             };
             const isDefault = language === draft.language;
             return <Field key={language} label={`${label}${isDefault ? " (default)" : ""}`} htmlFor={`voice-${language}`}
+              error={isDefault ? errors.voice_id : undefined}
               hint={isDefault ? "Choose the agent’s required default voice." : "Optional override. Leave empty to use the default voice."}>
               <div className="flex gap-2">
                 <Select id={`voice-${language}`} value={selectedId} onChange={(e) => update(e.target.value)}>
                   <option value="">{isDefault ? "Choose a default voice" : "Use default voice"}</option>
-                  {selectedId && !options.some((voice) => voice.id === selectedId) && <option value={selectedId}>Current selection</option>}
-                  {options.map((voice) => <option key={voice.id} value={voice.id}>{voice.name}{voice.gender ? ` — ${voice.gender}` : ""}{voice.accent ? `, ${voice.accent}` : ""}{voice.languages && voice.languages.length > 1 ? ` · ${voice.languages.map((code) => opts?.languages.find((item) => item.code === code)?.name ?? code).join("/")}` : ""}</option>)}
+                  {selectedId && !options.some((voice) => voice.id === selectedId) && <option value={selectedId}>Current selection (check availability)</option>}
+                  {options.map((voice) => <option key={voice.id} value={voice.id} disabled={voice.is_usable === false}>{voice.name}{voice.gender ? ` — ${voice.gender}` : ""}{voice.accent ? `, ${voice.accent}` : ""}{voice.languages && voice.languages.length > 1 ? ` · ${voice.languages.map((code) => opts?.languages.find((item) => item.code === code)?.name ?? code).join("/")}` : ""}{voice.is_usable === false ? " — unavailable on connected voice plan" : ""}</option>)}
                 </Select>
                 {selectedId && <PlayButton path={`/voices/${selectedId}/preview`} size="icon" label={`Preview ${selected?.name ?? "selected voice"}`} />}
               </div>

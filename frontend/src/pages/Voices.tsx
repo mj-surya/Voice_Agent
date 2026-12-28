@@ -57,11 +57,12 @@ export default function Voices() {
                     {!!v.languages?.length && <p className="mt-1 text-xs text-slate-500">Languages: {v.languages.map((code) => LANG[code] ?? code).join(", ")}</p>}</div>
                   {v.is_cloned ? <Badge tone="violet">Cloned</Badge> : <Badge>Library</Badge>}
                 </div>
+                {v.is_usable === false && <p className="mt-2 text-xs text-amber-800">Unavailable on the connected plan. You can preview it, but agents can’t use it.</p>}
                 {v.description && <p className="mt-2 line-clamp-2 text-[13px] text-slate-600">{v.description}</p>}
                 {!!v.used_by_agents && <p className="mt-2 text-xs text-slate-500">Used by {v.used_by_agents} agent{v.used_by_agents > 1 ? "s" : ""}</p>}
                 <div className="mt-auto flex flex-wrap gap-2 pt-4">
                   <PlayButton path={`/voices/${v.id}/preview`} label="Preview" />
-                  <PlayButton path={`/voices/${v.id}/speak`} body={{ text: sample || "Hello!" }} label="Say my text" />
+                  {v.is_usable !== false && <PlayButton path={`/voices/${v.id}/speak`} body={{ text: sample || "Hello!" }} label="Say my text" />}
                   {v.is_cloned && can("agents.manage") && <Confirm danger trigger={<Button size="sm" variant="danger-ghost"><Trash2 />Delete</Button>} title={`Delete "${v.name}"?`}
                     description="This permanently removes the cloned voice." confirmLabel="Delete voice"
                     onConfirm={async () => { try { await del(`/voices/${v.id}`); qc.invalidateQueries({ queryKey: ["voices"] }); toast.success("Voice deleted."); } catch (e) { toast.error(e instanceof ApiError ? e.message : "Couldn't delete."); } }} />}
