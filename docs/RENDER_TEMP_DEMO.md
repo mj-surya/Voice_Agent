@@ -16,7 +16,7 @@ This Blueprint deploys a React frontend, FastAPI backend, and PostgreSQL databas
 1. Commit and push the project, including `render.yaml`, to the GitHub repository.
 2. In Render, choose **New → Blueprint** and connect the repository and `main` branch.
 3. Review the three new resources: `auralink-demo-api`, `auralink-demo-web`, and `auralink-demo-db`. They use Free plans in Singapore.
-4. Enter the ElevenLabs and Exotel values when Render asks for the `sync: false` variables. Leave the optional webhook secret blank only if its webhook isn’t configured. Never paste `.env` into GitHub.
+4. Enter the ElevenLabs and Exotel values when Render asks for the `sync: false` variables. Set `EXOTEL_TRIAL_NUMBER` to the trial caller ID listed in that Exotel account. Leave the optional webhook secret blank only if its webhook isn’t configured. Never paste `.env` into GitHub.
 5. Apply the Blueprint and wait for both services to deploy. The API runs database migrations at startup.
 6. Open the `auralink-demo-web` URL. Register your demo owner account. Email delivery is disabled on the free setup, but registration still starts a signed-in session.
 7. Verify `/api/v1/health/ready` on the API service. It should report the database as `ok` and the queue as `inline`.

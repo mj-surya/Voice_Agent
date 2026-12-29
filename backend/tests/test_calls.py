@@ -203,6 +203,7 @@ def test_exotel_trial_number_can_place_test_call_without_purchase(client, fake, 
     a = _setup(client)
     # A stored account can retain the opposite region; deployment credentials are authoritative.
     monkeypatch.setattr(settings, "exotel_region", region)
+    monkeypatch.setattr(settings, "exotel_trial_number", "+918888000001")
     with SessionLocal() as db:
         account = db.query(TelephonyAccount).one()
         account.region = "sg" if region == "in" else "in"
@@ -210,7 +211,7 @@ def test_exotel_trial_number_can_place_test_call_without_purchase(client, fake, 
         db.commit()
     number_list = a.get("/api/v1/numbers").json()
     source = number_list["test_call_source"]
-    assert source == {"id": "trial_default", "number": "+919513886363", "label": "Trial caller ID"}
+    assert source == {"id": "trial_default", "number": "+918888000001", "label": "Trial caller ID"}
     assert number_list["test_call_source_error"] is None
     agent = _active_agent(a)
 
@@ -218,14 +219,14 @@ def test_exotel_trial_number_can_place_test_call_without_purchase(client, fake, 
                                                  "to_number": "+919876543210"})
     assert response.status_code == 201, response.text
     imported = fake.bodies("POST", "/v1/convai/phone-numbers")[-1]
-    assert imported["phone_number"] == "+919513886363" and imported["label"] == "Trial caller ID"
+    assert imported["phone_number"] == "+918888000001" and imported["label"] == "Trial caller ID"
     assert imported["api_subdomain"] == expected_host
     outbound = fake.bodies("POST", "/v1/convai/exotel/outbound-call")[-1]
     assert outbound["agent_phone_number_id"].startswith("pn_ext_")
 
     with SessionLocal() as db:
         rec = db.query(CallRecord).one()
-        assert rec.from_number == "+919513886363" and rec.phone_number_id is None and rec.purpose == "test"
+        assert rec.from_number == "+918888000001" and rec.phone_number_id is None and rec.purpose == "test"
     assert a.get("/api/v1/numbers").json()["items"] == []
 
 

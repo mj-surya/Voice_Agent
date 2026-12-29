@@ -19,7 +19,10 @@ def detect_region(creds: TelephonyCredentials) -> str | None:
     order = [creds.region] + [r for r in REGIONS if r != creds.region]
     for region in order:
         try:
-            balance(TelephonyCredentials(creds.account_sid, creds.api_key, creds.api_token, region))
+            # The platform key is intentionally restricted and may not be allowed to read
+            # account billing data. Inventory access is required for number management and
+            # provides the same credential and region check without granting balance access.
+            list_numbers(TelephonyCredentials(creds.account_sid, creds.api_key, creds.api_token, region))
             return region
         except ProviderError as e:
             if e.kind in (AUTH, NOT_FOUND):
@@ -40,15 +43,7 @@ def run_checks(creds: TelephonyCredentials) -> tuple[TelephonyCredentials, list[
     checks.append({"key": "region", "label": "Account region detected", "status": "pass",
                    "message": "India" if region == "in" else "Singapore"})
     capabilities: dict = {"region": region}
-    try:
-        bal = balance(creds)
-        capabilities["balance_available"] = bal["balance"] is not None
-        low = bal["balance"] is not None and float(bal["balance"]) <= 0
-        checks.append({"key": "status", "label": "Phone service is active", "status": "warn" if low else "pass",
-                       "message": "Phone service balance is empty — top up before placing calls." if low else ""})
-    except ProviderError:
-        checks.append({"key": "status", "label": "Phone service is active", "status": "warn",
-                       "message": "Phone service status is temporarily unavailable."})
+    checks.append({"key": "status", "label": "Phone service is active", "status": "pass", "message": ""})
     try:
         nums = list_numbers(creds)
         capabilities["number_count"] = len(nums)

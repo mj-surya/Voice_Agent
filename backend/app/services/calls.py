@@ -18,7 +18,7 @@ from app.integrations.voice_ai.analysis import build_report
 from app.models import (Agent, CallRecord, CallSummary, Contact, Conversation, ConversationTranscript,
                         PhoneNumber, SuppressionEntry, Workspace)
 from app.services import entitlements
-from app.services.numbers import EXOTEL_TRIAL_NUMBER, to_e164, trial_phone_ref
+from app.services.numbers import to_e164, trial_number, trial_phone_ref
 
 log = logging.getLogger("auralink.calls")
 LIVE = ("queued", "ringing", "in_progress")
@@ -127,7 +127,7 @@ def place_test_call(db: Session, ws: Workspace, *, number: PhoneNumber | None, a
     else:
         if not trial_source:
             raise AppError("The Exotel trial caller ID isn't ready for outbound calls yet.", "number_not_ready", 409)
-        from_number, number_ref = EXOTEL_TRIAL_NUMBER, None
+        from_number, number_ref = trial_number(), None
     if not agent.external_ref or agent.sync_status != "synced":
         raise AppError("Save and sync the agent before placing a test call.", "agent_sync_failed", 409)
     if to == from_number:

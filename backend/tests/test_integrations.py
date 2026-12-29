@@ -13,17 +13,16 @@ from app.integrations.voice_ai.webhooks import verify_signature
 from app.models import Agent, CallRecord, Conversation, ConversationTranscript, IntegrationCredential, WebhookEvent
 from conftest import make_admin, mock_http, register
 
-BAL = {"Account": {"AccountSid": "acme1", "BalanceData": {"Balance": "523.10", "Currency": "INR", "PricingPlan": "x"}}}
 NUMS = {"page": 0, "page_size": 100, "incoming_phone_numbers": [
     {"sid": "PN1", "phone_number": "+918047112233", "friendly_name": "Main", "capabilities": {"voice": True}, "country": "IN"}]}
 
 
 def telephony_ok(request: httpx.Request) -> httpx.Response:
     assert request.headers["authorization"].startswith("Basic ")
-    if request.url.host != "api.in.exotel.com":
+    if request.url.host not in {"api.in.exotel.com", "api.exotel.com"}:
         return httpx.Response(401, text="Authentication failed")
     if request.url.path == "/v1/Accounts/acme1/Balance.json":
-        return httpx.Response(200, json=BAL)
+        return httpx.Response(403, text="Balance permission is intentionally not granted")
     if request.url.path == "/v2_beta/Accounts/acme1/IncomingPhoneNumbers":
         return httpx.Response(200, json=NUMS)
     return httpx.Response(404, text="nope")
@@ -39,7 +38,7 @@ def test_phone_system_is_platform_managed_and_hides_credentials(client, monkeypa
     assert r.status_code == 200, r.text
     assert r.json()["platform_configured"] is True
     acct = r.json()["account"]
-    assert acct["status"] == "verified" and acct["region"] == "India" and acct["number_count"] is None
+    assert acct["status"] == "verified" and acct["region"] == "Singapore" and acct["number_count"] is None
     assert acct["managed_by_platform"] is True
     statuses = {c["key"]: c["status"] for c in acct["checks"]}
     assert statuses["credentials"] == "pass" and statuses["voicebot"] == "pass"

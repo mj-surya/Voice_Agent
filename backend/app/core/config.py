@@ -48,6 +48,8 @@ class Settings(BaseSettings):
     exotel_api_key: str = ""
     exotel_api_token: str = ""
     exotel_region: str = Field(default="in", pattern="^(in|sg)$")
+    exotel_trial_number: str = Field(default="+919513886363", validation_alias="EXOTEL_TRIAL_NUMBER",
+                                     pattern=r"^\+[1-9][0-9]{7,14}$")
     exotel_voice_app_id: str = ""  # platform-owned inbound AI call flow
     telephony_webhook_token: str = ""  # shared secret embedded in telephony callback URLs
     payments_key_id: str = Field(default="", validation_alias="RAZORPAY_KEY_ID")

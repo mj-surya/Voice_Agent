@@ -43,6 +43,11 @@ def to_e164(raw: str | None, default_cc: str = "91") -> str | None:
     return out if E164.match(out) else None
 
 
+def trial_number() -> str:
+    """Configured Exotel trial caller ID, with the historical demo number as a fallback."""
+    return to_e164(settings.exotel_trial_number) or EXOTEL_TRIAL_NUMBER
+
+
 def require_account(db: Session) -> TelephonyAccount:
     account = connections.get_account(db)
     if not account or account.status != "verified":
@@ -72,7 +77,7 @@ def trial_call_source(account: TelephonyAccount | None = None) -> dict | None:
     """Expose the shared India trial caller ID when its outbound-call credentials exist."""
     if trial_call_source_error(account):
         return None
-    return {"id": "trial_default", "number": EXOTEL_TRIAL_NUMBER, "label": "Trial caller ID"}
+    return {"id": "trial_default", "number": trial_number(), "label": "Trial caller ID"}
 
 
 def trial_phone_ref(db: Session) -> str:
@@ -85,20 +90,21 @@ def trial_phone_ref(db: Session) -> str:
     # credential settings are authoritative for this shared caller ID.
     creds = connections.platform_credentials()
     app_id = settings.exotel_voice_app_id
+    caller_id = trial_number()
     if not creds:
         raise AppError("The phone service connection is not configured on this server.", "phone_service_unavailable", 503)
     fingerprint = hashlib.sha256(
-        f"{creds.account_sid}|{creds.api_key}|{creds.api_token}|{creds.region}|{app_id}".encode()
+        f"{creds.account_sid}|{creds.api_key}|{creds.api_token}|{creds.region}|{app_id}|{caller_id}".encode()
     ).hexdigest()
     setting = db.scalar(select(SystemSetting).where(SystemSetting.key == EXOTEL_TRIAL_SETTING).with_for_update())
     cached = setting.value if setting and isinstance(setting.value, dict) else {}
-    if (cached.get("fingerprint") == fingerprint and cached.get("phone_number") == EXOTEL_TRIAL_NUMBER
+    if (cached.get("fingerprint") == fingerprint and cached.get("phone_number") == caller_id
             and cached.get("voice_phone_number_id")):
         return cached["voice_phone_number_id"]
 
     try:
         phone_ref = voice_phone.import_number(
-            phone_number=EXOTEL_TRIAL_NUMBER, label="Trial caller ID", account_sid=creds.account_sid,
+            phone_number=caller_id, label="Trial caller ID", account_sid=creds.account_sid,
             api_key=creds.api_key, api_token=creds.api_token, api_subdomain=creds.host,
             app_id=app_id)
     except ProviderError as e:
@@ -110,7 +116,7 @@ def trial_phone_ref(db: Session) -> str:
         raise to_app_error(e) from e
     if setting:
         old_ref = cached.get("voice_phone_number_id")
-        setting.value = {"fingerprint": fingerprint, "phone_number": EXOTEL_TRIAL_NUMBER,
+        setting.value = {"fingerprint": fingerprint, "phone_number": caller_id,
                          "voice_phone_number_id": phone_ref}
         if old_ref and old_ref != phone_ref:
             try:
@@ -120,7 +126,7 @@ def trial_phone_ref(db: Session) -> str:
                     log.warning("could not remove stale Exotel trial caller ID from voice service: %s", e)
     else:
         db.add(SystemSetting(key=EXOTEL_TRIAL_SETTING,
-                             value={"fingerprint": fingerprint, "phone_number": EXOTEL_TRIAL_NUMBER,
+                             value={"fingerprint": fingerprint, "phone_number": caller_id,
                                     "voice_phone_number_id": phone_ref}))
     db.flush()
     return phone_ref

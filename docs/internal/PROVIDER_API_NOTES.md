@@ -8,7 +8,8 @@ Auth: HTTP Basic `api_key:api_token`. Hosts: India `api.in.exotel.com`, Singapor
 
 | Purpose | Call | Notes |
 |---|---|---|
-| Validate credentials / account check | `GET /v1/Accounts/{sid}/Balance.json` | `GET /v1/Accounts/{sid}.json` is no longer documented. Returns `Account.BalanceData.{Balance,Currency,PricingPlan}` |
+| Validate credentials / phone inventory | `GET /v2_beta/Accounts/{sid}/IncomingPhoneNumbers` | Connection checks use number inventory because the platform API key does not need billing-data access. |
+| Optional account balance | `GET /v1/Accounts/{sid}/Balance.json` | Returns `Account.BalanceData.{Balance,Currency,PricingPlan}`; not required for connection checks. |
 | Search purchasable numbers | `GET /v2_beta/Accounts/{sid}/AvailablePhoneNumbers/{country}/{type}` | Optional `InRegion`, `Contains`, `IncomingSMS`; results include `phone_number`, `region`, `number_type`, `one_time_price`, `rental_price` and currency. A no-match response can be 404. |
 | List purchased numbers | `GET /v2_beta/Accounts/{sid}/IncomingPhoneNumbers` | v2_beta, no `.json`. `{page,page_size,incoming_phone_numbers[]}` |
 | Purchase number | `POST /v2_beta/Accounts/{sid}/IncomingPhoneNumbers` | `PhoneNumber`, `VoiceUrl?`, `FriendlyName?` (pick from Available Numbers first) |
