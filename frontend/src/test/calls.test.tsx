@@ -79,6 +79,25 @@ describe("Phone numbers", () => {
       number_id: "n1", agent_id: "a1", to_number: "+91 98765 43210",
     }));
   });
+
+  it("uses the Exotel trial caller ID when no purchased number is ready", async () => {
+    const draftAgent = { ...AGENT, status: "draft" };
+    const calls = mockFetch({ ...authed, "GET /agents": [draftAgent], "GET /agents/options": { languages: [], model_tiers: [], engine_ready: true },
+      "GET /agents/templates": [], "GET /numbers": { items: [], test_call_source: { id: "trial_default", number: "+919513886363", label: "Trial caller ID" },
+        routing: { phone_system_connected: true, flow_configured: true } },
+      "POST /calls/test": { status: 201, body: { call_id: "c3", status: "queued", message: "Calling now." } } });
+    renderApp("/app/agents");
+    await userEvent.click(await screen.findByRole("button", { name: /Phone test call/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("option", { name: /Trial caller ID.*919513886363/ })).toBeInTheDocument();
+    expect(within(dialog).getByText(/Trial calls use the shared trial caller ID/)).toBeInTheDocument();
+    await userEvent.selectOptions(within(dialog).getByLabelText("Agent"), "a1");
+    await userEvent.type(within(dialog).getByLabelText("Number to call"), "+91 98765 43210");
+    await userEvent.click(within(dialog).getByRole("button", { name: /Call now/ }));
+    await waitFor(() => expect(calls.find((call) => call.url === "/calls/test")?.body).toEqual({
+      number_id: "trial_default", agent_id: "a1", to_number: "+91 98765 43210",
+    }));
+  });
 });
 
 describe("Conversations", () => {

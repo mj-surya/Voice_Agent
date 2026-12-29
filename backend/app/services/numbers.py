@@ -1,5 +1,6 @@
 """Business phone numbers: search and purchase managed provider numbers, route them to the voice AI engine and assign
 agents. Provider identifiers never leave this layer."""
+import hashlib
 import logging
 import re
 from decimal import Decimal, InvalidOperation
@@ -14,11 +15,13 @@ from app.integrations.errors import friendly
 from app.integrations.telephony import numbers as tel_numbers
 from app.integrations.voice_ai import client as voice_ai
 from app.integrations.voice_ai import phone as voice_phone
-from app.models import Agent, NumberAgentMapping, PhoneNumber, TelephonyAccount
+from app.models import Agent, NumberAgentMapping, PhoneNumber, SystemSetting, TelephonyAccount
 from app.services import connections, entitlements
 
 log = logging.getLogger("auralink.numbers")
 E164 = re.compile(r"^\+[1-9][0-9]{7,14}$")
+EXOTEL_TRIAL_NUMBER = "+919513886363"
+EXOTEL_TRIAL_SETTING = "exotel_trial_voice_number"
 
 
 def to_e164(raw: str | None, default_cc: str = "91") -> str | None:
@@ -48,6 +51,51 @@ def require_account(db: Session) -> TelephonyAccount:
     if not voice_ai.configured():
         raise AppError("Auralink AI calling is not configured yet.", "phone_service_unavailable", 503)
     return account
+
+
+def trial_call_source(account: TelephonyAccount | None) -> dict | None:
+    """Expose Exotel's shared India trial caller ID when the platform phone flow is ready."""
+    if (not account or account.status != "verified" or account.region != "in" or not account.routing_app_ref
+            or not voice_ai.configured()):
+        return None
+    return {"id": "trial_default", "number": EXOTEL_TRIAL_NUMBER, "label": "Trial caller ID"}
+
+
+def trial_phone_ref(db: Session) -> str:
+    """Register Exotel's shared trial caller ID with the voice service and cache its opaque ID."""
+    account = require_account(db)
+    if account.region != "in":
+        raise AppError("The Exotel trial caller ID is available for India accounts only.", "number_not_ready", 409)
+    creds = connections.credentials_for(db, account)
+    fingerprint = hashlib.sha256(
+        f"{creds.account_sid}|{creds.api_key}|{creds.api_token}|{creds.region}|{account.routing_app_ref}".encode()
+    ).hexdigest()
+    setting = db.scalar(select(SystemSetting).where(SystemSetting.key == EXOTEL_TRIAL_SETTING).with_for_update())
+    cached = setting.value if setting and isinstance(setting.value, dict) else {}
+    if (cached.get("fingerprint") == fingerprint and cached.get("phone_number") == EXOTEL_TRIAL_NUMBER
+            and cached.get("voice_phone_number_id")):
+        return cached["voice_phone_number_id"]
+
+    phone_ref = voice_phone.import_number(
+        phone_number=EXOTEL_TRIAL_NUMBER, label="Trial caller ID", account_sid=creds.account_sid,
+        api_key=creds.api_key, api_token=creds.api_token, api_subdomain=creds.host,
+        app_id=account.routing_app_ref)
+    if setting:
+        old_ref = cached.get("voice_phone_number_id")
+        setting.value = {"fingerprint": fingerprint, "phone_number": EXOTEL_TRIAL_NUMBER,
+                         "voice_phone_number_id": phone_ref}
+        if old_ref and old_ref != phone_ref:
+            try:
+                voice_phone.remove_number(old_ref)
+            except ProviderError as e:
+                if e.kind != "not_found":
+                    log.warning("could not remove stale Exotel trial caller ID from voice service: %s", e)
+    else:
+        db.add(SystemSetting(key=EXOTEL_TRIAL_SETTING,
+                             value={"fingerprint": fingerprint, "phone_number": EXOTEL_TRIAL_NUMBER,
+                                    "voice_phone_number_id": phone_ref}))
+    db.flush()
+    return phone_ref
 
 
 def available(db: Session, country: str = "IN", number_type: str = "Landline", region: str | None = None,

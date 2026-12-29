@@ -197,6 +197,26 @@ def test_purchase_route_assign_and_test_call(client, fake):
     assert a.get("/api/v1/conversations?q=went well").json()["total"] == 1
 
 
+def test_exotel_trial_number_can_place_test_call_without_purchase(client, fake):
+    a = _setup(client)
+    source = a.get("/api/v1/numbers").json()["test_call_source"]
+    assert source == {"id": "trial_default", "number": "+919513886363", "label": "Trial caller ID"}
+    agent = _active_agent(a)
+
+    response = a.post("/api/v1/calls/test", json={"number_id": "trial_default", "agent_id": agent["id"],
+                                                 "to_number": "+919876543210"})
+    assert response.status_code == 201, response.text
+    imported = fake.bodies("POST", "/v1/convai/phone-numbers")[-1]
+    assert imported["phone_number"] == "+919513886363" and imported["label"] == "Trial caller ID"
+    outbound = fake.bodies("POST", "/v1/convai/exotel/outbound-call")[-1]
+    assert outbound["agent_phone_number_id"].startswith("pn_ext_")
+
+    with SessionLocal() as db:
+        rec = db.query(CallRecord).one()
+        assert rec.from_number == "+919513886363" and rec.phone_number_id is None and rec.purpose == "test"
+    assert a.get("/api/v1/numbers").json()["items"] == []
+
+
 def _agent_ref(a, agent_id):
     from app.models import Agent
     with SessionLocal() as db:

@@ -29,6 +29,7 @@ def list_numbers(ctx: WorkspaceContext = Depends(VIEW)):
     if account:
         ctx.db.commit()
     return {"items": [svc.number_out(ctx.db, n) for n in rows],
+            "test_call_source": svc.trial_call_source(account),
             "routing": {"phone_system_connected": bool(account and account.status == "verified" and connections.platform_ready()),
                         "flow_configured": bool(account and account.routing_app_ref)}}
 

@@ -70,6 +70,7 @@ export type PhoneNumberItem = {
   can_inbound: boolean; can_outbound: boolean; purchase_cost?: string | null; monthly_rental_cost?: string | null;
   cost_currency?: string | null; created_at: string;
 };
+export type TestCallSource = { id: string; number: string; label: string };
 export type AvailableNumber = {
   number: string; label: string | null; region: string | null; country: string; number_type: string; voice: boolean;
   rental_price: string | number | null; one_time_price: string | number | null; currency: string | null;

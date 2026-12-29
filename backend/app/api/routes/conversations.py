@@ -13,9 +13,10 @@ from app.integrations.errors import to_app_error
 from app.integrations.voice_ai import client as voice_ai
 from app.integrations.voice_ai import conversations as conv_api
 from app.models import Agent, CallRecord, CallSummary, Conversation, ConversationTranscript, PhoneNumber
-from app.services import audit
+from app.services import audit, connections
 from app.services import agents as agents_svc
 from app.services import calls as svc
+from app.services import numbers as numbers_svc
 
 router = APIRouter(tags=["calls"])
 VIEW = require_permission("conversations.view")
@@ -86,7 +87,7 @@ def get_conversation(conv_id: str, ctx: WorkspaceContext = Depends(VIEW)):
     out.update(transcript=[{"role": t.role, "message": t.message, "time": t.time_in_call_secs} for t in transcript],
                collected_data=c.collected_data or {}, evaluation=c.analysis or {},
                intent=summary.intent if summary else None, failure_reason=rec.failure_reason if rec else None,
-               business_number=number.e164 if number else None,
+               business_number=number.e164 if number else (rec.from_number if rec else None),
                has_recording=bool(c.external_ref and not c.is_demo and c.status == "completed" and voice_ai.configured()))
     return out
 
@@ -130,11 +131,18 @@ class TestCallIn(BaseModel):
 
 @router.post("/calls/test", status_code=201, dependencies=[Depends(rate_limit("test_call", 10, 600))])
 def test_call(body: TestCallIn, request: Request, ctx: WorkspaceContext = Depends(require_permission("calls.place"))):
-    number = ctx.db.get(PhoneNumber, body.number_id)
-    if not number or number.workspace_id != ctx.workspace_id or number.status == "released":
-        raise NotFound("Phone number")
+    number = None
+    trial_requested = body.number_id == "trial_default"
+    if trial_requested:
+        account = connections.ensure_account(ctx.db, ctx.workspace_id)
+        if not numbers_svc.trial_call_source(account):
+            raise AppError("The Exotel trial caller ID is not available for this phone account.", "number_not_ready", 409)
+    else:
+        number = ctx.db.get(PhoneNumber, body.number_id)
+        if not number or number.workspace_id != ctx.workspace_id or number.status == "released":
+            raise NotFound("Phone number")
     from app.services.numbers import mapping
-    agent_id = body.agent_id or (m.agent_id if (m := mapping(ctx.db, number)) else None)
+    agent_id = body.agent_id or (m.agent_id if number and (m := mapping(ctx.db, number)) else None)
     agent = ctx.db.get(Agent, agent_id) if agent_id else None
     if not agent or agent.workspace_id != ctx.workspace_id:
         raise AppError("Choose an agent for this call.", "validation_error", 422, {"fields": {"agent_id": "Choose an agent."}})
@@ -144,7 +152,8 @@ def test_call(body: TestCallIn, request: Request, ctx: WorkspaceContext = Depend
         ctx.db.commit()
         raise AppError(agent.sync_error or "Save and sync the agent before placing a test call.",
                        "agent_sync_failed", 502)
-    rec = svc.place_test_call(ctx.db, ctx.workspace, number=number, agent=agent, to_number=body.to_number, user_id=ctx.user.id)
+    rec = svc.place_test_call(ctx.db, ctx.workspace, number=number, trial_source=trial_requested, agent=agent,
+                              to_number=body.to_number, user_id=ctx.user.id)
     audit.record(ctx.db, "call.test_placed", actor_id=ctx.user.id, workspace_id=ctx.workspace_id, target_type="call",
                  target_id=rec.id, details={"to": rec.to_number, "agent_id": agent.id}, request=request)
     ctx.db.commit()

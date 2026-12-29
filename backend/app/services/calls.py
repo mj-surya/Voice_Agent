@@ -18,7 +18,7 @@ from app.integrations.voice_ai.analysis import build_report
 from app.models import (Agent, CallRecord, CallSummary, Contact, Conversation, ConversationTranscript,
                         PhoneNumber, SuppressionEntry, Workspace)
 from app.services import entitlements
-from app.services.numbers import to_e164
+from app.services.numbers import EXOTEL_TRIAL_NUMBER, to_e164, trial_phone_ref
 
 log = logging.getLogger("auralink.calls")
 LIVE = ("queued", "ringing", "in_progress")
@@ -112,19 +112,25 @@ def ensure_call_capacity(db: Session, ws: Workspace) -> None:
                        "concurrency_limit", 429)
 
 
-def place_test_call(db: Session, ws: Workspace, *, number: PhoneNumber, agent: Agent, to_number: str,
-                    user_id: str) -> CallRecord:
+def place_test_call(db: Session, ws: Workspace, *, number: PhoneNumber | None, agent: Agent, to_number: str,
+                    user_id: str, trial_source: bool = False) -> CallRecord:
     to = to_e164(to_number)
     if not to:
         raise AppError("Enter a valid phone number with country code, e.g. +91 98765 43210.", "validation_error", 422,
                        {"fields": {"to_number": "Enter a valid phone number."}})
-    if number.routing_status != "ready" or not number.voice_link_ref:
-        raise AppError("This number isn't ready for outbound calls yet.", "number_not_ready", 409)
-    if not number.can_outbound:
-        raise AppError("This number can't place outgoing calls.", "number_not_ready", 409)
+    if number:
+        if number.routing_status != "ready" or not number.voice_link_ref:
+            raise AppError("This number isn't ready for outbound calls yet.", "number_not_ready", 409)
+        if not number.can_outbound:
+            raise AppError("This number can't place outgoing calls.", "number_not_ready", 409)
+        from_number, number_ref = number.e164, number.voice_link_ref
+    else:
+        if not trial_source:
+            raise AppError("The Exotel trial caller ID isn't ready for outbound calls yet.", "number_not_ready", 409)
+        from_number, number_ref = EXOTEL_TRIAL_NUMBER, None
     if not agent.external_ref or agent.sync_status != "synced":
         raise AppError("Save and sync the agent before placing a test call.", "agent_sync_failed", 409)
-    if to == number.e164:
+    if to == from_number:
         raise AppError("Choose a different number to call.", "validation_error", 422)
     if db.scalar(select(SuppressionEntry.id).where(SuppressionEntry.phone_e164 == to)):
         raise AppError("This number has asked not to receive calls.", "do_not_call", 409)
@@ -132,12 +138,15 @@ def place_test_call(db: Session, ws: Workspace, *, number: PhoneNumber, agent: A
     if contact and contact.opt_out:
         raise AppError("This contact has asked not to receive calls.", "do_not_call", 409)
     ensure_call_capacity(db, ws)
-    rec = CallRecord(direction="outbound", from_number=number.e164, to_number=to, agent_id=agent.id,
-                     phone_number_id=number.id, status="queued", started_at=utcnow(), initiated_by_id=user_id, purpose="test")
+    if trial_source:
+        number_ref = trial_phone_ref(db)
+    rec = CallRecord(direction="outbound", from_number=from_number, to_number=to, agent_id=agent.id,
+                     phone_number_id=number.id if number else None, status="queued", started_at=utcnow(),
+                     initiated_by_id=user_id, purpose="test")
     db.add(rec)
     db.flush()
     try:
-        res = voice_phone.outbound_call(agent_ref=agent.external_ref, number_ref=number.voice_link_ref, to_number=to)
+        res = voice_phone.outbound_call(agent_ref=agent.external_ref, number_ref=number_ref, to_number=to)
     except ProviderError as e:
         rec.status, rec.failure_reason, rec.ended_at = "failed", friendly(e)[:300], utcnow()
         db.commit()
