@@ -18,7 +18,7 @@ router = APIRouter(tags=["campaigns"])
 class CampaignIn(BaseModel):
     name: str = Field(min_length=2, max_length=160)
     agent_id: str
-    phone_number_id: str
+    phone_number_id: str | None = None
     contact_ids: list[str] = Field(default_factory=list, max_length=5000)
     tags: list[str] = Field(default_factory=list, max_length=30)
     schedule_at: datetime | None = None
@@ -70,10 +70,11 @@ def list_campaigns(ctx: WorkspaceContext = Depends(require_permission("campaigns
 def create_campaign(body: CampaignIn, request: Request,
                     ctx: WorkspaceContext = Depends(require_permission("campaigns.manage"))):
     agent = ctx.db.get(Agent, body.agent_id)
-    number = ctx.db.get(PhoneNumber, body.phone_number_id)
+    number = ctx.db.get(PhoneNumber, body.phone_number_id) if body.phone_number_id else None
     if not agent or agent.status != "active" or not agent.external_ref:
         raise AppError("Choose an active AI agent.", "agent_not_active", 409)
-    if not number or number.status != "active" or number.routing_status != "ready" or not number.can_outbound or not number.voice_link_ref:
+    if body.phone_number_id and (not number or number.status != "active" or number.routing_status != "ready"
+                                 or not number.can_outbound or not number.voice_link_ref):
         raise AppError("Choose a live phone number that can place outgoing calls.", "number_not_ready", 409)
     limits = entitlements.limits(ctx.db, ctx.workspace)
     if body.max_concurrency > limits["max_concurrent_calls"]:
@@ -93,7 +94,7 @@ def create_campaign(body: CampaignIn, request: Request,
     schedule_at = body.schedule_at.astimezone(timezone.utc) if body.schedule_at else None
     if schedule_at and schedule_at <= utcnow():
         raise AppError("Choose a schedule time in the future.", "validation_error", 422)
-    campaign = Campaign(name=body.name.strip(), agent_id=agent.id, phone_number_id=number.id,
+    campaign = Campaign(name=body.name.strip(), agent_id=agent.id, phone_number_id=number.id if number else None,
                         status="draft", schedule_at=schedule_at, timezone=body.timezone,
                         window_start=body.window_start, window_end=body.window_end,
                         max_concurrency=body.max_concurrency, max_attempts=body.max_attempts,
@@ -136,12 +137,22 @@ def _set_status(ctx: WorkspaceContext, campaign: Campaign, status: str, request:
     return _out(ctx.db, campaign)
 
 
+def _require_ready_to_start(ctx: WorkspaceContext, campaign: Campaign) -> None:
+    agent = ctx.db.get(Agent, campaign.agent_id) if campaign.agent_id else None
+    number = ctx.db.get(PhoneNumber, campaign.phone_number_id) if campaign.phone_number_id else None
+    if not agent or agent.status != "active" or not agent.external_ref:
+        raise AppError("Choose an active AI agent before starting this campaign.", "agent_not_active", 409)
+    if not number or number.status != "active" or number.routing_status != "ready" or not number.can_outbound or not number.voice_link_ref:
+        raise AppError("Connect a live outbound phone number before starting this campaign.", "number_not_ready", 409)
+
+
 @router.post("/campaigns/{campaign_id}/start")
 def start_campaign(campaign_id: str, request: Request,
                    ctx: WorkspaceContext = Depends(require_permission("campaigns.manage"))):
     campaign = _campaign(ctx, campaign_id)
     if campaign.status not in {"draft", "paused"}:
         raise AppError("This campaign can't be started in its current state.", "invalid_campaign_state", 409)
+    _require_ready_to_start(ctx, campaign)
     status = "scheduled" if campaign.schedule_at and campaign.schedule_at > utcnow() else "running"
     return _set_status(ctx, campaign, status, request)
 
@@ -161,6 +172,7 @@ def resume_campaign(campaign_id: str, request: Request,
     campaign = _campaign(ctx, campaign_id)
     if campaign.status != "paused":
         raise AppError("This campaign isn't paused.", "invalid_campaign_state", 409)
+    _require_ready_to_start(ctx, campaign)
     status = "scheduled" if campaign.schedule_at and campaign.schedule_at > utcnow() else "running"
     return _set_status(ctx, campaign, status, request)
 

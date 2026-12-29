@@ -73,12 +73,30 @@ def test_campaign_requires_consent_and_honors_suppression(client, fake):
     ]
     actor.post("/api/v1/contacts/suppressions", json={"phone_e164": "+919876543211", "reason": "Opted out"})
     campaign = actor.post("/api/v1/campaigns", json={"name": "Consent check", "agent_id": agent["id"],
-        "phone_number_id": imported["id"], "contact_ids": [c["id"] for c in contacts], "max_concurrency": 1})
+        "phone_number_id": imported["id"], "contact_ids": [c["id"] for c in contacts], "max_concurrency": 1,
+        "window_end": "23:59"})
     assert campaign.status_code == 201, campaign.text
     started = actor.post(f"/api/v1/campaigns/{campaign.json()['id']}/start")
     assert started.status_code == 200, started.text
     detail = actor.get(f"/api/v1/campaigns/{campaign.json()['id']}").json()
     assert detail["progress"]["skipped"] == 2
+    assert not fake.bodies("POST", "/v1/convai/exotel/outbound-call")
+
+
+def test_campaign_draft_can_be_saved_without_number_but_cannot_start(client, fake):
+    actor = _setup(client)
+    agent = _active_agent(actor)
+    contact = actor.post("/api/v1/contacts", json={"phone_e164": "+12025550101"}).json()
+    campaign = actor.post("/api/v1/campaigns", json={"name": "Draft without number", "agent_id": agent["id"],
+        "contact_ids": [contact["id"]]})
+    assert campaign.status_code == 201, campaign.text
+    assert campaign.json()["status"] == "draft"
+    assert campaign.json()["phone_number_id"] is None
+    assert campaign.json()["total"] == 1
+
+    started = actor.post(f"/api/v1/campaigns/{campaign.json()['id']}/start")
+    assert started.status_code == 409
+    assert started.json()["error"]["code"] == "number_not_ready"
     assert not fake.bodies("POST", "/v1/convai/exotel/outbound-call")
 
 
@@ -90,7 +108,8 @@ def test_campaign_dispatches_consented_contact_and_reports_settings(client, fake
     contact = actor.post("/api/v1/contacts", json={"phone_e164": "+919876543210", "consent_source": "web form",
                                                     "consent_at": "2026-12-20T10:00:00Z"}).json()
     campaign = actor.post("/api/v1/campaigns", json={"name": "Consented", "agent_id": agent["id"],
-        "phone_number_id": imported["id"], "contact_ids": [contact["id"]], "max_concurrency": 1})
+        "phone_number_id": imported["id"], "contact_ids": [contact["id"]], "max_concurrency": 1,
+        "window_end": "23:59"})
     assert campaign.status_code == 201, campaign.text
     started = actor.post(f"/api/v1/campaigns/{campaign.json()['id']}/start")
     assert started.status_code == 200, started.text

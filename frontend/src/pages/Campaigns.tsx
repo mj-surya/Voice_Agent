@@ -12,7 +12,7 @@ import type { PhoneNumberItem } from "@/lib/types";
 import { useAgents } from "./agents/hooks";
 
 type Progress = Record<string, number>;
-type Campaign = { id: string; name: string; status: string; schedule_at?: string; timezone: string;
+type Campaign = { id: string; name: string; status: string; phone_number_id?: string | null; schedule_at?: string; timezone: string;
   window_start: string; window_end: string; max_concurrency: number; total: number; progress: Progress };
 type Contact = { id: string; first_name?: string; last_name?: string; phone_e164: string; tags: string[]; opt_out: boolean };
 const error = (e: unknown, fallback: string) => toast.error(e instanceof ApiError ? e.message : fallback);
@@ -37,13 +37,13 @@ export default function Campaigns() {
       : !campaigns?.length ? <Card><EmptyState icon={Megaphone} title="No campaigns yet" description={<>Add contacts with recorded consent, then schedule a campaign. <Link className="text-brand-700 underline" to="/app/contacts">Open contacts</Link>.</>} /></Card>
       : <Card><Table head={["Campaign", "Status", "Progress", "Calling hours", "Concurrency", "Actions"]}>
         {campaigns.map((c) => <tr key={c.id} className="border-t border-slate-100">
-          <Td><p className="font-medium text-slate-900">{c.name}</p><p className="text-xs text-slate-500">{c.schedule_at ? `Starts ${new Date(c.schedule_at).toLocaleString()}` : "Ready to start"}</p></Td>
+          <Td><p className="font-medium text-slate-900">{c.name}</p><p className="text-xs text-slate-500">{c.schedule_at ? `Starts ${new Date(c.schedule_at).toLocaleString()}` : c.phone_number_id ? "Ready to start" : "Connect a calling number to start"}</p></Td>
           <Td><Badge tone={c.status === "running" ? "green" : c.status === "failed" ? "red" : c.status === "paused" ? "amber" : "neutral"}>{label(c.status)}</Badge></Td>
           <Td><p className="font-medium">{(c.progress.completed ?? 0) + (c.progress.failed ?? 0) + (c.progress.skipped ?? 0)} / {c.total}</p>
             <p className="text-xs text-slate-500">{c.progress.in_progress ?? 0} active · {c.progress.queued ?? 0} queued · {c.progress.skipped ?? 0} skipped</p></Td>
           <Td>{c.window_start}–{c.window_end}<p className="text-xs text-slate-500">{c.timezone}</p></Td>
           <Td>{c.max_concurrency}</Td>
-          <Td className="whitespace-nowrap">{manage && c.status === "draft" && <Button size="sm" variant="secondary" onClick={() => void control(c, "start")}><Play />Start</Button>}
+          <Td className="whitespace-nowrap">{manage && c.status === "draft" && <Button size="sm" variant="secondary" disabled={!c.phone_number_id} onClick={() => void control(c, "start")}><Play />Start</Button>}
             {manage && c.status === "scheduled" && <Button size="sm" variant="secondary" onClick={() => void control(c, "pause")}><Pause />Pause</Button>}
             {manage && c.status === "running" && <Button size="sm" variant="secondary" onClick={() => void control(c, "pause")}><Pause />Pause</Button>}
             {manage && c.status === "paused" && <Button size="sm" variant="secondary" onClick={() => void control(c, "resume")}><RotateCcw />Resume</Button>}
@@ -87,7 +87,7 @@ function CreateDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () =
   const liveNumbers = numbers?.items.filter((n) => n.status === "active" && n.can_outbound && n.routing_status === "ready") ?? [];
   const availableContacts = contacts?.items.filter((c) => !c.opt_out) ?? [];
   return <Modal open onOpenChange={(v) => !v && onClose()} size="lg" title="Create call campaign" description="Only contacts with recorded consent will be called. Opted-out and suppressed numbers are skipped."
-    footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={busy} disabled={!name.trim() || !agentId || !numberId || !selected.length} onClick={async () => {
+    footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={busy} disabled={!name.trim() || !agentId || !selected.length} onClick={async () => {
       setBusy(true);
       try {
         await post("/campaigns", { name, agent_id: agentId, phone_number_id: numberId, contact_ids: selected,
@@ -115,7 +115,7 @@ function CreateDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () =
           </label>)}
         </div>}
       </div>
-      {(!activeAgents.length || !liveNumbers.length) && <Alert tone="warning">Connect an active AI agent and live calling number before you start a campaign.</Alert>}
+      {(!activeAgents.length || !liveNumbers.length) && <Alert tone="warning">{!activeAgents.length ? "Connect an active AI agent before saving this draft." : "You can save this draft now. Connect a live outbound number before starting it."}</Alert>}
     </div>
   </Modal>;
 }
