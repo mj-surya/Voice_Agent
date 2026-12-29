@@ -54,34 +54,36 @@ def require_account(db: Session) -> TelephonyAccount:
     return account
 
 
-def trial_call_source_error() -> str | None:
+def trial_call_source_error(account: TelephonyAccount | None = None) -> str | None:
     """Return why the built-in trial caller ID cannot be offered by this deployment."""
     creds = connections.platform_credentials()
     if not creds:
         return "The phone service connection is not configured on this server."
-    if creds.region != "in":
+    region = account.region if account and account.region else creds.region
+    if region != "in":
         return "The shared trial caller ID is available for India phone accounts."
-    if not settings.exotel_voice_app_id:
+    if not ((account.routing_app_ref if account else None) or settings.exotel_voice_app_id):
         return "The Exotel voice app ID is missing from the server settings."
     if not voice_ai.configured():
         return "The AI voice service is not configured on this server."
     return None
 
 
-def trial_call_source() -> dict | None:
+def trial_call_source(account: TelephonyAccount | None = None) -> dict | None:
     """Expose the shared India trial caller ID when its outbound-call credentials exist."""
-    if trial_call_source_error():
+    if trial_call_source_error(account):
         return None
     return {"id": "trial_default", "number": EXOTEL_TRIAL_NUMBER, "label": "Trial caller ID"}
 
 
 def trial_phone_ref(db: Session) -> str:
     """Register Exotel's shared trial caller ID with the voice service and cache its opaque ID."""
-    error = trial_call_source_error()
+    account = connections.get_account(db)
+    error = trial_call_source_error(account)
     if error:
         raise AppError(error, "number_not_ready", 409)
-    creds = connections.platform_credentials()
-    app_id = settings.exotel_voice_app_id
+    creds = connections.credentials_for(db, account) if account else connections.platform_credentials()
+    app_id = (account.routing_app_ref if account else None) or settings.exotel_voice_app_id
     if not creds:
         raise AppError("The phone service connection is not configured on this server.", "phone_service_unavailable", 503)
     fingerprint = hashlib.sha256(

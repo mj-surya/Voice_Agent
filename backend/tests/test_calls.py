@@ -197,8 +197,9 @@ def test_purchase_route_assign_and_test_call(client, fake):
     assert a.get("/api/v1/conversations?q=went well").json()["total"] == 1
 
 
-def test_exotel_trial_number_can_place_test_call_without_purchase(client, fake):
+def test_exotel_trial_number_can_place_test_call_without_purchase(client, fake, monkeypatch):
     a = _setup(client)
+    monkeypatch.setattr(settings, "exotel_region", "sg")
     with SessionLocal() as db:
         db.query(TelephonyAccount).one().status = "restricted"
         db.commit()
@@ -213,6 +214,7 @@ def test_exotel_trial_number_can_place_test_call_without_purchase(client, fake):
     assert response.status_code == 201, response.text
     imported = fake.bodies("POST", "/v1/convai/phone-numbers")[-1]
     assert imported["phone_number"] == "+919513886363" and imported["label"] == "Trial caller ID"
+    assert imported["api_subdomain"] == "api.in.exotel.com"
     outbound = fake.bodies("POST", "/v1/convai/exotel/outbound-call")[-1]
     assert outbound["agent_phone_number_id"].startswith("pn_ext_")
 
