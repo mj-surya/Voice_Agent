@@ -163,7 +163,10 @@ def test_multilingual_agent_uses_default_and_language_specific_voices(client, en
     assert r.json()["language_voices"] == {"en": english["id"], "hi": hindi["id"]}
     body = engine.bodies("PATCH", "/v1/convai/agents/")[-1]["conversation_config"]
     assert body["agent"]["language"] == "en"
+    assert body["tts"]["model_id"] == "eleven_v4_turbo"
+    assert "speed" not in body["tts"]
     assert body["language_presets"]["hi"]["overrides"]["tts"]["voice_id"] == "v_raj"
+    assert body["language_presets"]["hi"]["overrides"]["tts"]["model_id"] == "eleven_v4_turbo"
     assert body["agent"]["prompt"]["built_in_tools"]["language_detection"]["name"] == "language_detection"
     assert "Hindi" in body["agent"]["prompt"]["prompt"]
 
@@ -188,8 +191,25 @@ def test_multilingual_agent_only_requires_a_default_voice(client, engine):
     assert r.status_code == 200, r.text
     assert r.json()["language_voices"] == {"en": voice["id"]}
     assert "Choose a voice for every supported language." not in r.json()["activation_problems"]
-    presets = engine.bodies("PATCH", "/v1/convai/agents/")[-1]["conversation_config"]["language_presets"]
-    assert presets["hi"] == {}
+    config = engine.bodies("PATCH", "/v1/convai/agents/")[-1]["conversation_config"]
+    assert config["language_presets"]["hi"]["overrides"]["tts"] == {"model_id": "eleven_v4_turbo"}
+
+
+def test_multilingual_agent_uses_wide_language_model_without_optional_voice(client, engine):
+    a = register(client)
+    ag = a.post("/api/v1/agents", json={"name": "Tamil desk"}).json()
+    voice = ag["voice"]
+    payload = {"name": "Tamil desk", "language": "ta", "supported_languages": ["ta", "te"],
+               "language_voices": {"ta": voice["id"]}, "voice_id": voice["id"],
+               "first_message": "வணக்கம்!", "system_prompt": "Help callers in Tamil and Telugu.",
+               "settings": ag["settings"], "knowledge_base_ids": []}
+    r = a.put(f"/api/v1/agents/{ag['id']}", json=payload)
+    assert r.status_code == 200, r.text
+    assert r.json()["language_voices"] == {"ta": voice["id"]}
+    config = engine.bodies("PATCH", "/v1/convai/agents/")[-1]["conversation_config"]
+    assert config["tts"]["model_id"] == "eleven_v4_turbo"
+    assert "speed" not in config["tts"]
+    assert config["language_presets"]["te"]["overrides"]["tts"] == {"model_id": "eleven_v4_turbo"}
 
 
 def test_voice_library_lists_multilingual_shared_voices_by_each_verified_language(client, engine):

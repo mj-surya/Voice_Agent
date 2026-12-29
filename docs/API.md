@@ -116,7 +116,7 @@ Contact consent and suppression are checked immediately before outbound dials.
 | POST | /agents/{id}/test-session → `{session_id, connection_url, mode}` (short-lived signed URL) |
 | POST | /agents/{id}/test-session/{session_id}/result |
 
-Agent updates accept `language` as the default, `supported_languages` as the enabled set, and `language_voices` as the voice ID for each language. The default language must be in the supported set; every supported language needs a voice before activation. The voice engine receives language presets and automatic language detection.
+Agent updates accept `language` as the default, `supported_languages` as the enabled set, and `language_voices` as optional voice overrides. The default language must be in the supported set and needs one default voice; other languages inherit that voice unless an override is selected. The voice engine receives an appropriate TTS model for each language preset and automatic language detection.
 
 ## Voice library
 | Method | Path |

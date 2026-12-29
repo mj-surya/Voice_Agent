@@ -228,7 +228,7 @@ function VoiceTab({ draft, set, setS, errors, engineReady }: { draft: Draft; set
   const voicesByLanguage = Object.fromEntries(draft.supported_languages.map((language, index) => [language, queries[index]?.data?.items ?? []]));
   return (
     <div className="grid gap-5 lg:grid-cols-3">
-      <Card className="lg:col-span-2"><CardHeader title="Choose a voice for each language" action={<Link to="/app/voices" className="text-sm font-medium text-brand-600 hover:underline">Voice library</Link>} />
+      <Card className="lg:col-span-2"><CardHeader title="Default voice and optional language voices" action={<Link to="/app/voices" className="text-sm font-medium text-brand-600 hover:underline">Voice library</Link>} />
         <CardBody className="space-y-4">
           {!engineReady && <p className="text-sm text-slate-500">The voice library will appear once the voice engine is enabled.</p>}
           <Field label="Search the voice library" htmlFor="agent-voice-search" hint="Search by voice name, accent or style to find more of the library.">
@@ -266,7 +266,9 @@ function VoiceTab({ draft, set, setS, errors, engineReady }: { draft: Draft; set
       <Card><CardHeader title="Voice tuning" /><CardBody className="space-y-4">
         <Slider id="stability" label="Stability" hint="Higher sounds steadier; lower is more expressive." value={draft.settings.stability} min={0} max={1} step={0.05} onChange={(v) => setS("stability", v)} />
         <Slider id="similarity" label="Clarity" hint="How closely to match the original voice." value={draft.settings.similarity_boost} min={0} max={1} step={0.05} onChange={(v) => setS("similarity_boost", v)} />
-        <Slider id="speed" label="Speaking speed" value={draft.settings.speed} min={0.7} max={1.2} step={0.05} onChange={(v) => setS("speed", v)} format={(v) => `${v.toFixed(2)}×`} />
+        {draft.supported_languages.length === 1
+          ? <Slider id="speed" label="Speaking speed" value={draft.settings.speed} min={0.7} max={1.2} step={0.05} onChange={(v) => setS("speed", v)} format={(v) => `${v.toFixed(2)}×`} />
+          : <p className="text-sm text-slate-500">Speaking speed is controlled by the multilingual voice model.</p>}
       </CardBody></Card>
     </div>
   );

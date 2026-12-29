@@ -110,19 +110,32 @@ def provider_body(db: Session, agent: Agent) -> dict:
     voice = db.get(Voice, agent.voice_id) if agent.voice_id else None
     supported_languages = list(dict.fromkeys(s.get("supported_languages") or [agent.language]))
     language_voices = s.get("language_voices") or {}
+    multilingual = len(supported_languages) > 1
+    tts = {"stability": s["stability"], "similarity_boost": s["similarity_boost"]}
+    if multilingual:
+        # Multilingual presets must select a TTS model that can speak every
+        # configured language. v4 Turbo is the current Agents real-time model
+        # with broad language coverage, and doesn't depend on per-language voices.
+        tts["model_id"] = "eleven_v4_turbo"
+    else:
+        tts["speed"] = s["speed"]
     advanced = {"conversation_config": {
         "turn": {"turn_timeout": s["turn_timeout"], "silence_end_call_timeout": s["silence_end_call_timeout"]},
-        "tts": {"stability": s["stability"], "similarity_boost": s["similarity_boost"], "speed": s["speed"]},
+        "tts": tts,
         "agent": {"prompt": {"knowledge_base": ready_locators(db, agent)}},
     }}
-    if len(supported_languages) > 1:
+    if multilingual:
         presets = {}
         for language in supported_languages:
             if language == agent.language:
                 continue
             language_voice = db.get(Voice, language_voices.get(language)) if language_voices.get(language) else None
-            preset = {"overrides": {"tts": {"voice_id": language_voice.external_ref}}} if language_voice else {}
-            presets[language] = preset
+            tts_override = {"model_id": "eleven_v4_turbo"}
+            if language_voice:
+                tts_override["voice_id"] = language_voice.external_ref
+            # A model override is required even when this language inherits the
+            # default voice; otherwise ElevenLabs keeps its English-only TTS model.
+            presets[language] = {"overrides": {"tts": tts_override}}
         advanced["conversation_config"]["language_presets"] = presets
         advanced["conversation_config"]["agent"]["prompt"]["built_in_tools"] = {
             "language_detection": {"type": "system", "name": "language_detection",

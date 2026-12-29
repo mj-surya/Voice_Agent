@@ -63,6 +63,7 @@ describe("Agent Studio", () => {
     expect(await screen.findByLabelText("Hindi")).toHaveValue("");
     expect(screen.getByRole("option", { name: "Use default voice" })).toBeInTheDocument();
     expect(screen.getByText("Optional override. Leave empty to use the default voice.")).toBeInTheDocument();
+    expect(screen.getByText("Speaking speed is controlled by the multilingual voice model.")).toBeInTheDocument();
   });
 
   it("keeps voices blocked by the connected provider plan out of agent selection", async () => {
@@ -140,6 +141,6 @@ describe("Voice library", () => {
     mockFetch({ ...authed, "GET /voices": { items: [blocked], total: 1, page: 1, page_size: 24, facets: { languages: ["en"], genders: ["female"] }, engine_ready: true } });
     renderApp("/app/voices");
     expect(await screen.findByText("Plan restricted voice")).toBeInTheDocument();
-    expect(screen.getByText(/Unavailable on the connected ElevenLabs plan/)).toBeInTheDocument();
+    expect(screen.getByText(/Unavailable on the connected plan/)).toBeInTheDocument();
   });
 });
