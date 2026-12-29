@@ -40,6 +40,26 @@ def test_contact_create_import_tags_and_opt_out(client):
     assert actor.get("/api/v1/contacts/suppressions").json()[0]["phone_e164"] == "+919876543210"
 
 
+def test_contact_list_counts_without_distinct_json_comparison(client):
+    actor = register(client)
+    first = actor.post("/api/v1/contacts", json={"phone_e164": "+12025550101", "tags": ["demo"]})
+    second = actor.post("/api/v1/contacts", json={"phone_e164": "+12025550102", "tags": ["demo"]})
+    assert first.status_code == second.status_code == 201
+
+    # PostgreSQL JSON columns do not support equality, so a DISTINCT over full Contact
+    # rows fails when the list endpoint counts its filtered subquery.
+    with SessionLocal() as db:
+        for contact_id in (first.json()["id"], second.json()["id"]):
+            contact = db.get(Contact, contact_id)
+            contact.attributes = {"import_source": "regression-test"}
+        db.commit()
+
+    page = actor.get("/api/v1/contacts", params={"tag": "demo", "limit": 1})
+    assert page.status_code == 200, page.text
+    assert page.json()["total"] == 2
+    assert len(page.json()["items"]) == 1
+
+
 def test_campaign_requires_consent_and_honors_suppression(client, fake):
     actor = _setup(client)
     agent = _active_agent(actor)

@@ -139,18 +139,23 @@ def list_contacts(q: str | None = None, status: str | None = None, tag: str | No
                   limit: int = 50, offset: int = 0, ctx: WorkspaceContext = Depends(require_permission("contacts.view"))):
     if not 1 <= limit <= 200 or offset < 0:
         raise AppError("Choose a page size from 1 to 200.", "validation_error", 422)
-    stmt = select(Contact)
+    filters = []
     if q:
         like = f"%{q.strip().lower()}%"
-        stmt = stmt.where(or_(func.lower(Contact.phone_e164).like(like), func.lower(Contact.email).like(like),
-                              func.lower(Contact.first_name).like(like), func.lower(Contact.last_name).like(like),
-                              func.lower(Contact.company).like(like)))
+        filters.append(or_(func.lower(Contact.phone_e164).like(like), func.lower(Contact.email).like(like),
+                           func.lower(Contact.first_name).like(like), func.lower(Contact.last_name).like(like),
+                           func.lower(Contact.company).like(like)))
     if status:
-        stmt = stmt.where(Contact.status == status)
+        filters.append(Contact.status == status)
     if tag:
-        stmt = stmt.join(ContactTag, ContactTag.contact_id == Contact.id).where(ContactTag.tag == tag.lower())
-    total = ctx.db.scalar(select(func.count()).select_from(stmt.distinct().subquery())) or 0
-    rows = ctx.db.scalars(stmt.distinct().order_by(Contact.created_at.desc()).limit(limit).offset(offset)).all()
+        # Use EXISTS instead of joining tags so each contact appears once. Counting a
+        # DISTINCT Contact row also asks PostgreSQL to compare its JSON attributes column,
+        # which has no equality operator.
+        filters.append(select(ContactTag.id).where(ContactTag.contact_id == Contact.id,
+                                                     ContactTag.tag == tag.strip().lower()).exists())
+    total = ctx.db.scalar(select(func.count(Contact.id)).where(*filters)) or 0
+    rows = ctx.db.scalars(select(Contact).where(*filters).order_by(Contact.created_at.desc())
+                          .limit(limit).offset(offset)).all()
     return {"total": total, "items": [_out(ctx.db, c) for c in rows]}
 
 
