@@ -76,7 +76,8 @@ class Fake:
             return httpx.Response(200, json={})
         if p == "/v1/convai/phone-numbers" and m == "POST":
             if self.import_fails:
-                return httpx.Response(400, json={"detail": {"message": "Exotel auth failed for subdomain"}})
+                return httpx.Response(400, json={"detail": {"status": "invalid_exotel_credentials",
+                                                               "message": "Exotel rejected the provided credentials."}})
             return httpx.Response(200, json={"phone_number_id": f"pn_ext_{self.n}"})
         if p.startswith("/v1/convai/phone-numbers/"):
             return httpx.Response(200, json={})
@@ -225,6 +226,21 @@ def test_exotel_trial_number_can_place_test_call_without_purchase(client, fake, 
         rec = db.query(CallRecord).one()
         assert rec.from_number == "+919513886363" and rec.phone_number_id is None and rec.purpose == "test"
     assert a.get("/api/v1/numbers").json()["items"] == []
+
+
+def test_trial_call_reports_rejected_phone_credentials_without_internal_error(client, fake):
+    a = _setup(client)
+    agent = _active_agent(a)
+    fake.import_fails = True
+
+    response = a.post("/api/v1/calls/test", json={"number_id": "trial_default", "agent_id": agent["id"],
+                                                  "to_number": "+919876543210"})
+    assert response.status_code == 502
+    assert response.json()["error"]["code"] == "phone_credentials_invalid"
+    assert "credentials configured for trial calls were rejected" in response.json()["error"]["message"].lower()
+    assert not fake.bodies("POST", "/v1/convai/exotel/outbound-call")
+    with SessionLocal() as db:
+        assert db.query(CallRecord).count() == 0
 
 
 def test_phone_test_assigns_a_usable_default_voice_to_an_older_draft(client, fake):

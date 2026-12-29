@@ -96,10 +96,18 @@ def trial_phone_ref(db: Session) -> str:
             and cached.get("voice_phone_number_id")):
         return cached["voice_phone_number_id"]
 
-    phone_ref = voice_phone.import_number(
-        phone_number=EXOTEL_TRIAL_NUMBER, label="Trial caller ID", account_sid=creds.account_sid,
-        api_key=creds.api_key, api_token=creds.api_token, api_subdomain=creds.host,
-        app_id=app_id)
+    try:
+        phone_ref = voice_phone.import_number(
+            phone_number=EXOTEL_TRIAL_NUMBER, label="Trial caller ID", account_sid=creds.account_sid,
+            api_key=creds.api_key, api_token=creds.api_token, api_subdomain=creds.host,
+            app_id=app_id)
+    except ProviderError as e:
+        if e.service == "voice_ai" and "invalid_exotel_credentials" in e.detail:
+            raise AppError("The calling account credentials configured for trial calls were rejected. "
+                           "Check the account SID, API key, and API token in the server settings.",
+                           "phone_credentials_invalid", 502) from e
+        from app.integrations.errors import to_app_error
+        raise to_app_error(e) from e
     if setting:
         old_ref = cached.get("voice_phone_number_id")
         setting.value = {"fingerprint": fingerprint, "phone_number": EXOTEL_TRIAL_NUMBER,
