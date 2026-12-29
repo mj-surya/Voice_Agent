@@ -59,10 +59,9 @@ def trial_call_source_error(account: TelephonyAccount | None = None) -> str | No
     creds = connections.platform_credentials()
     if not creds:
         return "The phone service connection is not configured on this server."
-    region = account.region if account and account.region else creds.region
-    if region != "in":
+    if creds.region != "in":
         return "The shared trial caller ID is available for India phone accounts."
-    if not ((account.routing_app_ref if account else None) or settings.exotel_voice_app_id):
+    if not settings.exotel_voice_app_id:
         return "The Exotel voice app ID is missing from the server settings."
     if not voice_ai.configured():
         return "The AI voice service is not configured on this server."
@@ -82,8 +81,10 @@ def trial_phone_ref(db: Session) -> str:
     error = trial_call_source_error(account)
     if error:
         raise AppError(error, "number_not_ready", 409)
-    creds = connections.credentials_for(db, account) if account else connections.platform_credentials()
-    app_id = (account.routing_app_ref if account else None) or settings.exotel_voice_app_id
+    # Trial metadata in the database can predate a Render environment fix. The platform
+    # credential settings are authoritative for this shared caller ID.
+    creds = connections.platform_credentials()
+    app_id = settings.exotel_voice_app_id
     if not creds:
         raise AppError("The phone service connection is not configured on this server.", "phone_service_unavailable", 503)
     fingerprint = hashlib.sha256(

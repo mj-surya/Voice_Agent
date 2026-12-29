@@ -199,9 +199,12 @@ def test_purchase_route_assign_and_test_call(client, fake):
 
 def test_exotel_trial_number_can_place_test_call_without_purchase(client, fake, monkeypatch):
     a = _setup(client)
-    monkeypatch.setattr(settings, "exotel_region", "sg")
+    # A workspace phone account can retain a stale SG region after the deployment is corrected to India.
+    monkeypatch.setattr(settings, "exotel_region", "in")
     with SessionLocal() as db:
-        db.query(TelephonyAccount).one().status = "restricted"
+        account = db.query(TelephonyAccount).one()
+        account.region = "sg"
+        account.status = "restricted"
         db.commit()
     number_list = a.get("/api/v1/numbers").json()
     source = number_list["test_call_source"]
