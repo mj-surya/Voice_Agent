@@ -59,8 +59,8 @@ def trial_call_source_error(account: TelephonyAccount | None = None) -> str | No
     creds = connections.platform_credentials()
     if not creds:
         return "The phone service connection is not configured on this server."
-    if creds.region != "in":
-        return "The shared trial caller ID is available for India phone accounts."
+    if creds.region not in ("in", "sg"):
+        return "The shared trial caller ID is available only for supported Exotel regions."
     if not settings.exotel_voice_app_id:
         return "The Exotel voice app ID is missing from the server settings."
     if not voice_ai.configured():

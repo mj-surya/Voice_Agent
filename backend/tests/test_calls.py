@@ -198,13 +198,14 @@ def test_purchase_route_assign_and_test_call(client, fake):
     assert a.get("/api/v1/conversations?q=went well").json()["total"] == 1
 
 
-def test_exotel_trial_number_can_place_test_call_without_purchase(client, fake, monkeypatch):
+@pytest.mark.parametrize(("region", "expected_host"), [("in", "api.in.exotel.com"), ("sg", "api.exotel.com")])
+def test_exotel_trial_number_can_place_test_call_without_purchase(client, fake, monkeypatch, region, expected_host):
     a = _setup(client)
-    # A workspace phone account can retain a stale SG region after the deployment is corrected to India.
-    monkeypatch.setattr(settings, "exotel_region", "in")
+    # A stored account can retain the opposite region; deployment credentials are authoritative.
+    monkeypatch.setattr(settings, "exotel_region", region)
     with SessionLocal() as db:
         account = db.query(TelephonyAccount).one()
-        account.region = "sg"
+        account.region = "sg" if region == "in" else "in"
         account.status = "restricted"
         db.commit()
     number_list = a.get("/api/v1/numbers").json()
@@ -218,7 +219,7 @@ def test_exotel_trial_number_can_place_test_call_without_purchase(client, fake, 
     assert response.status_code == 201, response.text
     imported = fake.bodies("POST", "/v1/convai/phone-numbers")[-1]
     assert imported["phone_number"] == "+919513886363" and imported["label"] == "Trial caller ID"
-    assert imported["api_subdomain"] == "api.in.exotel.com"
+    assert imported["api_subdomain"] == expected_host
     outbound = fake.bodies("POST", "/v1/convai/exotel/outbound-call")[-1]
     assert outbound["agent_phone_number_id"].startswith("pn_ext_")
 
