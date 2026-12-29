@@ -1,4 +1,8 @@
 from conftest import PASSWORD, last_link_token, login, register
+from sqlalchemy import select
+
+from app.core.db import SessionLocal
+from app.models import AuditLog
 
 H = {"X-Requested-With": "auralink"}
 
@@ -47,6 +51,15 @@ def test_login_wrong_password_generic_error_and_lockout(client):
         client.post("/api/v1/auth/login", json={"email": "owner@example.com", "password": "wrong-password1"})
     r = client.post("/api/v1/auth/login", json={"email": "owner@example.com", "password": PASSWORD})
     assert r.status_code == 423
+
+
+def test_login_records_account_event_without_workspace_scope(client):
+    register(client)
+    r = client.post("/api/v1/auth/login", json={"email": "owner@example.com", "password": PASSWORD})
+    assert r.status_code == 200
+    with SessionLocal() as db:
+        event = db.scalar(select(AuditLog).where(AuditLog.action == "user.login"))
+    assert event is not None and event.workspace_id is None
 
 
 def test_protected_routes_require_token(client):
