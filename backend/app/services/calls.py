@@ -153,9 +153,19 @@ def place_test_call(db: Session, ws: Workspace, *, number: PhoneNumber | None, a
         from app.integrations.errors import to_app_error
         raise to_app_error(e)
     if not res["success"]:
-        log.warning("outbound call rejected: %s", res.get("message"))
+        provider_message = str(res.get("message") or "")
+        log.warning("outbound call rejected: %s", provider_message)
         rec.status, rec.ended_at = "failed", utcnow()
-        rec.failure_reason = "The call couldn't be started. Check that AI voice streaming is enabled on your phone account."
+        if "HTTP 403" in provider_message:
+            rec.failure_reason = (
+                "Exotel rejected this outbound call (403). For trial accounts, verify the destination number "
+                "in Exotel and confirm outbound calling is enabled, then try again."
+            )
+        else:
+            rec.failure_reason = (
+                "The connected phone service couldn't start this call. Check Exotel outbound permissions and "
+                "account settings, then try again."
+            )
         db.commit()
         raise AppError(rec.failure_reason, "call_failed", 502)
     rec.telephony_ref = res["call_ref"]

@@ -27,6 +27,7 @@ class Fake:
         self.numbers: list[dict] = []
         self.import_fails = False
         self.outbound_ok = True
+        self.outbound_message = "Exotel applet not enabled"
         self.remote_convs: list[dict] = []
         self.n = 0
 
@@ -83,7 +84,7 @@ class Fake:
             return httpx.Response(200, json={})
         if p == "/v1/convai/exotel/outbound-call":
             if not self.outbound_ok:
-                return httpx.Response(200, json={"success": False, "message": "Exotel applet not enabled", "conversation_id": None, "callSid": None})
+                return httpx.Response(200, json={"success": False, "message": self.outbound_message, "conversation_id": None, "callSid": None})
             return httpx.Response(200, json={"success": True, "message": "ok", "conversation_id": "conv_out_1", "callSid": "CA999"})
         if p == "/v1/convai/conversations":
             return httpx.Response(200, json={"conversations": [{"conversation_id": c["conversation_id"], "status": "done"} for c in self.remote_convs],
@@ -312,8 +313,15 @@ def test_concurrency_limit_and_failed_outbound(client, fake):
     ag = _active_agent(a)
     a.put(f"/api/v1/numbers/{num['id']}/agent", json={"agent_id": ag["id"]})
     fake.outbound_ok = False
+    fake.outbound_message = "Exotel Connect API returned HTTP 403"
     r = a.post("/api/v1/calls/test", json={"number_id": num["id"], "to_number": "+919876543210"})
-    assert r.status_code == 502 and "exotel" not in r.text.lower()
+    assert r.status_code == 502 and r.json()["error"]["code"] == "call_failed"
+    assert "Exotel rejected this outbound call (403)" in r.json()["error"]["message"]
+    assert "verify the destination number" in r.json()["error"]["message"]
+    assert "voice streaming" not in r.json()["error"]["message"].lower()
+    with SessionLocal() as db:
+        failed_call = db.query(CallRecord).one()
+        assert failed_call.status == "failed" and "403" in failed_call.failure_reason
     fake.outbound_ok = True
     with SessionLocal() as db:
         for i in range(2):
