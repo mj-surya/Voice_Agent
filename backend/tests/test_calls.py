@@ -8,7 +8,7 @@ import pytest
 from app.core.config import settings
 from app.core.db import SessionLocal
 from app.core.security import utcnow
-from app.models import CallRecord, Conversation, PhoneNumber
+from app.models import CallRecord, Conversation, PhoneNumber, TelephonyAccount
 from conftest import mock_http, register
 from test_integrations import _voice_webhook
 
@@ -199,8 +199,13 @@ def test_purchase_route_assign_and_test_call(client, fake):
 
 def test_exotel_trial_number_can_place_test_call_without_purchase(client, fake):
     a = _setup(client)
-    source = a.get("/api/v1/numbers").json()["test_call_source"]
+    with SessionLocal() as db:
+        db.query(TelephonyAccount).one().status = "restricted"
+        db.commit()
+    number_list = a.get("/api/v1/numbers").json()
+    source = number_list["test_call_source"]
     assert source == {"id": "trial_default", "number": "+919513886363", "label": "Trial caller ID"}
+    assert number_list["test_call_source_error"] is None
     agent = _active_agent(a)
 
     response = a.post("/api/v1/calls/test", json={"number_id": "trial_default", "agent_id": agent["id"],

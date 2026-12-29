@@ -28,8 +28,10 @@ def list_numbers(ctx: WorkspaceContext = Depends(VIEW)):
     account = connections.ensure_account(ctx.db, ctx.workspace_id)
     if account:
         ctx.db.commit()
+    test_call_source = svc.trial_call_source()
     return {"items": [svc.number_out(ctx.db, n) for n in rows],
-            "test_call_source": svc.trial_call_source(account),
+            "test_call_source": test_call_source,
+            "test_call_source_error": svc.trial_call_source_error() if not test_call_source else None,
             "routing": {"phone_system_connected": bool(account and account.status == "verified" and connections.platform_ready()),
                         "flow_configured": bool(account and account.routing_app_ref)}}
 

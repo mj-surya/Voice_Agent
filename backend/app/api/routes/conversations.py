@@ -13,7 +13,7 @@ from app.integrations.errors import to_app_error
 from app.integrations.voice_ai import client as voice_ai
 from app.integrations.voice_ai import conversations as conv_api
 from app.models import Agent, CallRecord, CallSummary, Conversation, ConversationTranscript, PhoneNumber
-from app.services import audit, connections
+from app.services import audit
 from app.services import agents as agents_svc
 from app.services import calls as svc
 from app.services import numbers as numbers_svc
@@ -134,8 +134,7 @@ def test_call(body: TestCallIn, request: Request, ctx: WorkspaceContext = Depend
     number = None
     trial_requested = body.number_id == "trial_default"
     if trial_requested:
-        account = connections.ensure_account(ctx.db, ctx.workspace_id)
-        if not numbers_svc.trial_call_source(account):
+        if not numbers_svc.trial_call_source():
             raise AppError("The Exotel trial caller ID is not available for this phone account.", "number_not_ready", 409)
     else:
         number = ctx.db.get(PhoneNumber, body.number_id)

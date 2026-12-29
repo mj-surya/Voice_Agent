@@ -8,6 +8,7 @@ from decimal import Decimal, InvalidOperation
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.errors import AppError
 from app.core.security import utcnow
 from app.integrations.base import ProviderError
@@ -53,22 +54,38 @@ def require_account(db: Session) -> TelephonyAccount:
     return account
 
 
-def trial_call_source(account: TelephonyAccount | None) -> dict | None:
-    """Expose Exotel's shared India trial caller ID when the platform phone flow is ready."""
-    if (not account or account.status != "verified" or account.region != "in" or not account.routing_app_ref
-            or not voice_ai.configured()):
+def trial_call_source_error() -> str | None:
+    """Return why the built-in trial caller ID cannot be offered by this deployment."""
+    creds = connections.platform_credentials()
+    if not creds:
+        return "The phone service connection is not configured on this server."
+    if creds.region != "in":
+        return "The shared trial caller ID is available for India phone accounts."
+    if not settings.exotel_voice_app_id:
+        return "The Exotel voice app ID is missing from the server settings."
+    if not voice_ai.configured():
+        return "The AI voice service is not configured on this server."
+    return None
+
+
+def trial_call_source() -> dict | None:
+    """Expose the shared India trial caller ID when its outbound-call credentials exist."""
+    if trial_call_source_error():
         return None
     return {"id": "trial_default", "number": EXOTEL_TRIAL_NUMBER, "label": "Trial caller ID"}
 
 
 def trial_phone_ref(db: Session) -> str:
     """Register Exotel's shared trial caller ID with the voice service and cache its opaque ID."""
-    account = require_account(db)
-    if account.region != "in":
-        raise AppError("The Exotel trial caller ID is available for India accounts only.", "number_not_ready", 409)
-    creds = connections.credentials_for(db, account)
+    error = trial_call_source_error()
+    if error:
+        raise AppError(error, "number_not_ready", 409)
+    creds = connections.platform_credentials()
+    app_id = settings.exotel_voice_app_id
+    if not creds:
+        raise AppError("The phone service connection is not configured on this server.", "phone_service_unavailable", 503)
     fingerprint = hashlib.sha256(
-        f"{creds.account_sid}|{creds.api_key}|{creds.api_token}|{creds.region}|{account.routing_app_ref}".encode()
+        f"{creds.account_sid}|{creds.api_key}|{creds.api_token}|{creds.region}|{app_id}".encode()
     ).hexdigest()
     setting = db.scalar(select(SystemSetting).where(SystemSetting.key == EXOTEL_TRIAL_SETTING).with_for_update())
     cached = setting.value if setting and isinstance(setting.value, dict) else {}
@@ -79,7 +96,7 @@ def trial_phone_ref(db: Session) -> str:
     phone_ref = voice_phone.import_number(
         phone_number=EXOTEL_TRIAL_NUMBER, label="Trial caller ID", account_sid=creds.account_sid,
         api_key=creds.api_key, api_token=creds.api_token, api_subdomain=creds.host,
-        app_id=account.routing_app_ref)
+        app_id=app_id)
     if setting:
         old_ref = cached.get("voice_phone_number_id")
         setting.value = {"fingerprint": fingerprint, "phone_number": EXOTEL_TRIAL_NUMBER,
