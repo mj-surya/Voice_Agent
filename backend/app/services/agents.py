@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.core.security import utcnow
-from app.integrations.base import ProviderError
+from app.integrations.base import NOT_FOUND, ProviderError
 from app.integrations.errors import friendly
 from app.integrations.voice_ai import agents as agent_api
 from app.integrations.voice_ai import client as voice_ai
@@ -198,7 +198,14 @@ def sync(db: Session, agent: Agent) -> None:
             selected.labels = labels
     body = provider_body(db, agent)
     if agent.external_ref:
-        agent_api.update_agent(agent.external_ref, body)
+        try:
+            agent_api.update_agent(agent.external_ref, body)
+        except ProviderError as e:
+            # A new provider account does not contain resource IDs from the old one.
+            # Recreate the agent when its stored provider reference is gone.
+            if e.kind != NOT_FOUND:
+                raise
+            agent.external_ref = agent_api.create_agent(body)
     else:
         agent.external_ref = agent_api.create_agent(body)
     agent.sync_status, agent.sync_error, agent.last_synced_at = "synced", None, utcnow()

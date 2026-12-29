@@ -14,6 +14,7 @@ class FakeEngine:
     def __init__(self):
         self.calls: list[tuple[str, str, bytes]] = []
         self.fail_kb = False
+        self.missing_agent_refs: set[str] = set()
         self.n = 0
         self.tier = "creator"
 
@@ -26,6 +27,8 @@ class FakeEngine:
         if p == "/v1/user":
             return httpx.Response(200, json={"subscription": {"tier": self.tier}})
         if p.startswith("/v1/convai/agents/") and m in ("PATCH", "DELETE"):
+            if m == "PATCH" and p.rsplit("/", 1)[-1] in self.missing_agent_refs:
+                return httpx.Response(404, json={"detail": "Agent not found"})
             return httpx.Response(200, json={})
         if p == "/v1/convai/conversation/get-signed-url":
             return httpx.Response(200, json={"signed_url": "wss://engine.invalid/conv?token=abc"})
@@ -144,6 +147,28 @@ def test_update_versions_restore_and_activation(client, engine):
     assert [v["version"] for v in vs] == [2, 1]
     r = a.post(f"/api/v1/agents/{ag['id']}/versions/1/restore").json()
     assert r["name"] == "Blank" and r["current_version"] == 3 and r["status"] == "inactive"  # restored draft is incomplete
+
+
+def test_sync_recreates_agent_missing_from_new_voice_account(client, engine):
+    from app.core.db import SessionLocal
+    from app.models import Agent
+
+    a = register(client)
+    created = a.post("/api/v1/agents", json={"name": "Recovered agent"}).json()
+    with SessionLocal() as db:
+        agent = db.get(Agent, created["id"])
+        agent.external_ref = "agt_from_previous_account"
+        agent.sync_status = "failed"
+        db.commit()
+    engine.missing_agent_refs.add("agt_from_previous_account")
+
+    response = a.post(f"/api/v1/agents/{created['id']}/sync")
+
+    assert response.status_code == 200, response.text
+    assert response.json()["sync_status"] == "synced"
+    with SessionLocal() as db:
+        assert db.get(Agent, created["id"]).external_ref != "agt_from_previous_account"
+    assert len(engine.bodies("POST", "/agents/create")) == 2
 
 
 def test_multilingual_agent_uses_default_and_language_specific_voices(client, engine):
