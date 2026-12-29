@@ -69,6 +69,35 @@ def voice_is_usable(voice: Voice | None) -> bool:
     return True
 
 
+def ensure_default_test_voice(db: Session, agent: Agent) -> Voice | None:
+    """Give a phone test a usable default voice when an older draft has none configured."""
+    configured = (merged_settings(agent).get("language_voices") or {}).get(agent.language)
+    selected = db.get(Voice, configured) if configured else None
+    if selected and selected.workspace_id in (None, agent.workspace_id) and voice_is_usable(selected):
+        chosen = selected
+    else:
+        rows = list(db.scalars(select(Voice).where(
+            Voice.is_available.is_(True),
+            (Voice.workspace_id.is_(None) | (Voice.workspace_id == agent.workspace_id)))
+            .order_by(Voice.name)))
+        safe = [voice for voice in rows if not (voice.labels or {}).get("shared_owner_id")
+                or (voice.labels or {}).get("shared_added")]
+        compatible = [voice for voice in safe if agent.language in (
+            (voice.labels or {}).get("supported_languages") or ([voice.language] if voice.language else []))]
+        fallback = [voice for voice in safe if voice.language is None]
+        candidates = [*compatible, *fallback, *safe]
+        chosen = next((voice for voice in candidates if voice_is_usable(voice)), None)
+    if chosen:
+        agent.voice_id = chosen.id
+        settings = dict(agent.settings or {})
+        language_voices = dict(settings.get("language_voices") or {})
+        language_voices[agent.language] = chosen.id
+        settings["language_voices"] = language_voices
+        agent.settings = settings
+        db.flush()
+    return chosen
+
+
 def language_options(db: Session, workspace_id: str) -> list[dict[str, str]]:
     codes = set(LANGUAGES)
     for voice in db.scalars(select(Voice).where(

@@ -92,6 +92,7 @@ describe("Phone numbers", () => {
     expect(within(dialog).getByRole("option", { name: /Trial caller ID.*919513886363/ })).toBeInTheDocument();
     expect(within(dialog).getByText(/Trial calls use the shared trial caller ID/)).toBeInTheDocument();
     await userEvent.selectOptions(within(dialog).getByLabelText("Agent"), "a1");
+    expect(within(dialog).getByText(/A usable voice from your library will be assigned automatically/)).toBeInTheDocument();
     await userEvent.type(within(dialog).getByLabelText("Number to call"), "+91 98765 43210");
     await userEvent.click(within(dialog).getByRole("button", { name: /Call now/ }));
     await waitFor(() => expect(calls.find((call) => call.url === "/calls/test")?.body).toEqual({

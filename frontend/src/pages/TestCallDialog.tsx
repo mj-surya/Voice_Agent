@@ -25,6 +25,7 @@ export default function TestCallDialog({ fromNumberId, fromNumberLabel, agentId,
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [placed, setPlaced] = useState<string | null>(null);
+  const selectedAgent = agents?.find((item) => item.id === agent);
   const callingNumbers = numbers?.items.filter((n) => n.routing_status === "ready" && n.can_outbound) ?? [];
   const trialSource = numbers?.test_call_source ?? null;
   useEffect(() => {
@@ -58,6 +59,7 @@ export default function TestCallDialog({ fromNumberId, fromNumberLabel, agentId,
           {agentsLoading && <p className="text-xs text-slate-500">Loading agents…</p>}
           {agentsFailed && <Alert tone="error">Couldn’t load your agents. Refresh this page and try again.</Alert>}
           {!agentsLoading && !agentsFailed && !agents?.length && <Alert tone="info">Create an agent before placing a test call.</Alert>}
+          {selectedAgent && !selectedAgent.voice && <Alert tone="info">This agent has no default voice yet. A usable voice from your library will be assigned automatically for this test.</Alert>}
           {fromNumberId ? <Field label="Calling from" htmlFor="tc-from-fixed">
             <Input id="tc-from-fixed" value={fromNumberLabel ?? "Selected business number"} disabled />
           </Field> : <Field label="Calling from" htmlFor="tc-from">

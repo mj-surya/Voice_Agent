@@ -146,20 +146,29 @@ def test_call(body: TestCallIn, request: Request, ctx: WorkspaceContext = Depend
     agent = ctx.db.get(Agent, agent_id) if agent_id else None
     if not agent or agent.workspace_id != ctx.workspace_id:
         raise AppError("Choose an agent for this call.", "validation_error", 422, {"fields": {"agent_id": "Choose an agent."}})
+    voice_auto_assigned = False
     if not agent.voice_id:
-        raise AppError("Choose a default voice before placing a test call.", "agent_not_ready", 409)
-    if agent.sync_status != "synced" and not agents_svc.sync_safely(ctx.db, agent):
+        chosen_voice = agents_svc.ensure_default_test_voice(ctx.db, agent)
+        if not chosen_voice:
+            raise AppError("No usable voice is available for this agent. Add an available voice in the Voice library, then try again.",
+                           "agent_not_ready", 409)
+        agents_svc.save_version(ctx.db, agent, ctx.user.id, "Default voice selected for phone test")
+        voice_auto_assigned = True
+    if (voice_auto_assigned or agent.sync_status != "synced") and not agents_svc.sync_safely(ctx.db, agent):
         ctx.db.commit()
         raise AppError(agent.sync_error or "Save and sync the agent before placing a test call.",
                        "agent_sync_failed", 502)
     rec = svc.place_test_call(ctx.db, ctx.workspace, number=number, trial_source=trial_requested, agent=agent,
                               to_number=body.to_number, user_id=ctx.user.id)
     audit.record(ctx.db, "call.test_placed", actor_id=ctx.user.id, workspace_id=ctx.workspace_id, target_type="call",
-                 target_id=rec.id, details={"to": rec.to_number, "agent_id": agent.id}, request=request)
+                 target_id=rec.id, details={"to": rec.to_number, "agent_id": agent.id,
+                                            "voice_auto_assigned": voice_auto_assigned}, request=request)
     ctx.db.commit()
     conv = ctx.db.scalar(select(Conversation).where(Conversation.call_record_id == rec.id))
+    message = ("A default voice was assigned to the agent. Calling now. The conversation appears in Conversations when the call ends."
+               if voice_auto_assigned else "Calling now. The conversation appears in Conversations when the call ends.")
     return {"call_id": rec.id, "conversation_id": conv.id if conv else None, "status": rec.status,
-            "message": "Calling now. The conversation appears in Conversations when the call ends."}
+            "voice_auto_assigned": voice_auto_assigned, "message": message}
 
 
 @router.get("/calls/live")

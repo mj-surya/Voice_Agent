@@ -227,6 +227,29 @@ def test_exotel_trial_number_can_place_test_call_without_purchase(client, fake, 
     assert a.get("/api/v1/numbers").json()["items"] == []
 
 
+def test_phone_test_assigns_a_usable_default_voice_to_an_older_draft(client, fake):
+    a = _setup(client)
+    agent = _active_agent(a)
+    detail = a.get(f"/api/v1/agents/{agent['id']}").json()
+    update = a.put(f"/api/v1/agents/{agent['id']}", json={
+        "name": detail["name"], "language": detail["language"], "voice_id": None,
+        "supported_languages": detail["supported_languages"], "language_voices": {},
+        "first_message": detail["first_message"], "system_prompt": detail["system_prompt"],
+        "settings": detail["settings"], "knowledge_base_ids": detail["knowledge_base_ids"],
+    })
+    assert update.status_code == 200 and update.json()["voice"] is None
+
+    response = a.post("/api/v1/calls/test", json={"number_id": "trial_default", "agent_id": agent["id"],
+                                                  "to_number": "+919876543210"})
+    assert response.status_code == 201, response.text
+    assert response.json()["voice_auto_assigned"] is True
+    assert "default voice was assigned" in response.json()["message"].lower()
+    synced = a.get(f"/api/v1/agents/{agent['id']}").json()
+    assert synced["voice"] and synced["language_voices"][synced["language"]] == synced["voice"]["id"]
+    assert synced["sync_status"] == "synced"
+    assert fake.bodies("PATCH", "/v1/convai/agents/")[-1]["conversation_config"]["tts"]["voice_id"] == "v1"
+
+
 def _agent_ref(a, agent_id):
     from app.models import Agent
     with SessionLocal() as db:
